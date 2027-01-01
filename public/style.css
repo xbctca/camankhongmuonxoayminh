@@ -562,6 +562,7 @@ a { color: inherit; }
   background: #fff;
 }
 .editor-surface *:not(img) {
+  background: transparent !important;
   background-color: transparent !important;
   color: inherit !important;
   font-family: inherit !important;
@@ -601,6 +602,7 @@ a { color: inherit; }
   position: relative;
 }
 .reader-body *:not(img):not(.line-cmt-btn):not(.line-cmt-btn *) {
+  background: transparent !important;
   background-color: transparent !important;
   color: inherit !important;
   font-family: inherit !important;
