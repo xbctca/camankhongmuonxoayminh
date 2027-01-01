@@ -10,24 +10,25 @@
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <!-- Smart-hiding Wattpad-style Top Navigation Bar -->
+  <!-- Smart-hiding Minimalist Top Navigation Bar -->
   <nav class="smart-topbar" id="smart-topbar" aria-label="Thanh điều hướng nhanh">
     <div class="smart-topbar-inner">
-      <a href="/" class="topbar-item" title="Trang chủ">
-        <span class="topbar-icon">🏠</span>
-        <span class="topbar-label">Trang chủ</span>
+      <a href="/" class="topbar-item" title="Trang chủ" aria-label="Trang chủ">
+        <svg class="topbar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
       </a>
-      <button type="button" class="topbar-item" id="topbar-search-btn" title="Tìm kiếm">
-        <span class="topbar-icon">🔍</span>
-        <span class="topbar-label">Tìm kiếm</span>
+      <button type="button" class="topbar-item" id="topbar-search-btn" title="Tìm kiếm" aria-label="Tìm kiếm">
+        <svg class="topbar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
       </button>
-      <button type="button" class="topbar-item" id="topbar-notif-btn" title="Thông báo">
-        <span class="topbar-icon">🔔<span class="topbar-badge" id="topbar-notif-badge" style="display:none;">0</span></span>
-        <span class="topbar-label">Thông báo</span>
+      <button type="button" class="topbar-item" id="topbar-notif-btn" title="Thông báo" aria-label="Thông báo">
+        <span class="topbar-icon">
+          <svg class="topbar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="topbar-badge" id="topbar-notif-badge" style="display:none;">0</span>
+        </span>
       </button>
-      <button type="button" class="topbar-item" id="topbar-account-btn" title="Tài khoản của tôi">
-        <span class="topbar-icon" id="topbar-account-icon">👤</span>
-        <span class="topbar-label" id="topbar-account-label">Tài khoản</span>
+      <button type="button" class="topbar-item" id="topbar-account-btn" title="Tài khoản của tôi" aria-label="Tài khoản của tôi">
+        <span class="topbar-avatar-wrap" id="topbar-avatar-wrap">
+          <svg class="topbar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg>
+        </span>
       </button>
     </div>
   </nav>

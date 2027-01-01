@@ -139,9 +139,16 @@
       document.getElementById('footer-text').textContent = `${siteInfo.siteTitle} · Đọc truyện vui vẻ~`;
       const adminNav = document.getElementById('nav-admin-link');
       if (adminNav) adminNav.style.display = siteInfo.authed ? '' : 'none';
-      const accLabel = document.getElementById('topbar-account-label');
-      if (accLabel) {
-        accLabel.textContent = siteInfo.reader ? siteInfo.reader.name : 'Tài khoản';
+      const avatarWrap = document.getElementById('topbar-avatar-wrap');
+      if (avatarWrap) {
+        if (siteInfo.reader && siteInfo.reader.avatar) {
+          avatarWrap.innerHTML = `<img src="${esc(siteInfo.reader.avatar)}" alt="${esc(siteInfo.reader.name)}" class="topbar-avatar-img" referrerpolicy="no-referrer" />`;
+        } else if (siteInfo.reader) {
+          const initial = (siteInfo.reader.name || siteInfo.reader.email || 'U').trim().charAt(0).toUpperCase();
+          avatarWrap.innerHTML = `<span class="topbar-avatar-letter">${esc(initial)}</span>`;
+        } else {
+          avatarWrap.innerHTML = `<svg class="topbar-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/></svg>`;
+        }
       }
       refreshNotifBadge();
     } catch {}
