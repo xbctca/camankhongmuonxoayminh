@@ -361,6 +361,30 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, await store.createNovel(body));
       }
 
+      if (method === 'PUT' && (m = pathname.match(/^\/api\/admin\/novels\/([^/]+)$/))) {
+        const body = await readBody(req);
+        const patch = {};
+        if (body.title !== undefined) {
+          if (!String(body.title).trim()) return sendJson(res, 400, { error: 'Vui lòng nhập tên truyện.' });
+          patch.title = String(body.title).trim();
+        }
+        if (body.author !== undefined) patch.author = String(body.author).trim();
+        if (body.status !== undefined) patch.status = String(body.status);
+        if (body.coverUrl !== undefined) patch.coverUrl = String(body.coverUrl).trim();
+        if (body.description !== undefined) patch.description = String(body.description).trim();
+        if (body.genres !== undefined) {
+          patch.genres = Array.isArray(body.genres)
+            ? body.genres
+            : String(body.genres || '')
+                .split(',')
+                .map((g) => g.trim())
+                .filter(Boolean);
+        }
+        const updated = await store.updateNovel(m[1], patch);
+        if (!updated) return sendJson(res, 404, { error: 'Không tìm thấy truyện.' });
+        return sendJson(res, 200, updated);
+      }
+
       if (method === 'DELETE' && (m = pathname.match(/^\/api\/admin\/novels\/([^/]+)$/))) {
         await store.deleteNovel(m[1]);
         return sendJson(res, 200, { ok: true });
