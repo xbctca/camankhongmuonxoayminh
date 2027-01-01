@@ -237,7 +237,7 @@
         if (!list.length) return;
         tocHtml += `<div class="toc-vol-title">${esc(v.name)} (${list.length} chương)</div><ul class="toc-list">`;
         list.forEach((ch) => {
-          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">👁 ${(ch.views || 0).toLocaleString('vi-VN')} · ♥ ${(ch.votes || 0).toLocaleString('vi-VN')} · ${(ch.wordCount || 0).toLocaleString('vi-VN')} từ</span></a></li>`;
+          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">👁 ${(ch.views || 0).toLocaleString('vi-VN')} · ♥ ${(ch.votes || 0).toLocaleString('vi-VN')}</span></a></li>`;
         });
         tocHtml += `</ul>`;
       });
@@ -246,7 +246,7 @@
         if (vols.length) tocHtml += `<div class="toc-vol-title">Chương lẻ (${standalone.length} chương)</div>`;
         tocHtml += `<ul class="toc-list">`;
         standalone.forEach((ch) => {
-          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">👁 ${(ch.views || 0).toLocaleString('vi-VN')} · ♥ ${(ch.votes || 0).toLocaleString('vi-VN')} · ${(ch.wordCount || 0).toLocaleString('vi-VN')} từ</span></a></li>`;
+          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">👁 ${(ch.views || 0).toLocaleString('vi-VN')} · ♥ ${(ch.votes || 0).toLocaleString('vi-VN')}</span></a></li>`;
         });
         tocHtml += `</ul>`;
       }
@@ -321,6 +321,7 @@
 
     const savedTheme = localStorage.getItem('yn_reader_theme') || 'light';
     const savedSize = Number(localStorage.getItem('yn_reader_fs')) || 18;
+    const savedFont = localStorage.getItem('yn_reader_font') || "'Lora', Georgia, serif";
 
     app.innerHTML = `
       <article class="reader-shell theme-${esc(savedTheme)}" id="reader-shell">
@@ -333,6 +334,12 @@
             <button type="button" class="tool-btn" data-theme="dark">Tối</button>
             <button type="button" class="tool-btn" data-fs="-1">A-</button>
             <button type="button" class="tool-btn" data-fs="1">A+</button>
+            <select id="reader-font-select" class="tool-select" aria-label="Chọn font chữ">
+              <option value="'Lora', Georgia, serif">Lora (Cổ điển)</option>
+              <option value="'Merriweather', Georgia, serif">Merriweather (Rõ nét)</option>
+              <option value="'Inter', system-ui, sans-serif">Inter (Hiện đại)</option>
+              <option value="'Nunito', system-ui, sans-serif">Nunito (Mềm mại)</option>
+            </select>
           </div>
           <div class="reader-vote-bar">
             <button type="button" id="reader-vote-btn" class="btn btn-sm ${localStorage.getItem('yn_voted_ch_' + chapter.id) ? 'btn-voted' : ''}">
@@ -343,7 +350,7 @@
         </div>
 
         ${navHtml}
-        <div class="reader-body" id="reader-body" style="font-size:${savedSize}px;">
+        <div class="reader-body" id="reader-body" style="font-size:${savedSize}px;font-family:${esc(savedFont)};">
           ${chapter.content}
         </div>
         ${navHtml}
@@ -403,6 +410,14 @@
         localStorage.setItem('yn_reader_fs', nextSize);
       });
     });
+    const fontSelect = document.getElementById('reader-font-select');
+    if (fontSelect) {
+      fontSelect.value = savedFont;
+      fontSelect.addEventListener('change', () => {
+        body.style.fontFamily = fontSelect.value;
+        localStorage.setItem('yn_reader_font', fontSelect.value);
+      });
+    }
 
     // Per-line & Chapter Comments
     const cmtModal = document.getElementById('cmt-modal');

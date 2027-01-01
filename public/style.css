@@ -363,18 +363,19 @@ a { color: inherit; }
 }
 .reader-chapter-title {
   font-family: var(--font-serif);
-  font-size: 30px;
-  line-height: 1.3;
+  font-size: 20px;
+  line-height: 1.35;
   margin: 10px 0 14px;
 }
 .reader-tools {
   display: flex;
   justify-content: center;
+  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   margin-bottom: 18px;
 }
-.tool-btn {
+.tool-btn, .tool-select {
   padding: 4px 10px;
   border-radius: 6px;
   border: 1px solid var(--border);
