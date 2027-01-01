@@ -147,6 +147,9 @@
             <div class="novel-card-meta">
               <span class="badge badge-accent">${n.chapterCount} chương</span>
               <span class="badge">${statusText(n.status)}</span>
+              <span class="badge">👁 ${(n.views || 0).toLocaleString('vi-VN')}</span>
+              <span class="badge">♥ ${(n.votes || 0).toLocaleString('vi-VN')}</span>
+              <span class="badge">💬 ${(n.commentCount || 0).toLocaleString('vi-VN')}</span>
             </div>
             ${n.latestChapter ? `<div style="font-size:12px;color:#888;margin-bottom:4px;">Mới nhất: ${esc(n.latestChapter.title)}</div>` : ''}
             <div class="novel-card-desc">${esc(n.description)}</div>
@@ -219,12 +222,16 @@
             ${novel.author ? `<span><strong>Tác giả:</strong> ${esc(novel.author)}</span>` : ''}
             <span class="badge badge-accent">${chapters.length} chương</span>
             <span class="badge">${statusText(novel.status)}</span>
+            <span class="badge">👁 ${(novel.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
+            <span class="badge" id="novel-vote-badge">♥ ${(novel.votes || 0).toLocaleString('vi-VN')} vote</span>
+            <span class="badge">💬 ${(novel.commentCount || 0).toLocaleString('vi-VN')} bình luận</span>
             ${(novel.genres || []).map((g) => `<span class="badge">${esc(g)}</span>`).join('')}
           </div>
           <div class="novel-hero-desc">${esc(novel.description || 'Chưa có văn án.')}</div>
           <div class="cta-row">
             ${first ? `<a href="/truyen/${esc(novel.slug)}/${esc(first.id)}" class="btn btn-primary">Đọc từ đầu</a>` : ''}
             ${latest && latest.id !== first?.id ? `<a href="/truyen/${esc(novel.slug)}/${esc(latest.id)}" class="btn">Chương mới nhất</a>` : ''}
+            <button type="button" id="novel-vote-btn" class="btn ${localStorage.getItem('yn_voted_' + novel.id) ? 'btn-voted' : ''}">${localStorage.getItem('yn_voted_' + novel.id) ? '♥ Đã vote' : '♡ Vote cho truyện'}</button>
             ${siteInfo.authed ? `<a href="/admin/novel/${esc(novel.id)}" class="btn">+ Đăng chương</a>` : ''}
           </div>
         </div>
@@ -235,6 +242,26 @@
         ${tocHtml}
       </section>
     `;
+
+    const voteBtn = document.getElementById('novel-vote-btn');
+    if (voteBtn) {
+      voteBtn.addEventListener('click', async () => {
+        const key = 'yn_voted_' + novel.id;
+        const already = Boolean(localStorage.getItem(key));
+        try {
+          const res = await api(`/api/novels/${encodeURIComponent(novel.id)}/vote`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ delta: already ? -1 : 1 }),
+          });
+          if (already) localStorage.removeItem(key);
+          else localStorage.setItem(key, '1');
+          voteBtn.classList.toggle('btn-voted', !already);
+          voteBtn.textContent = !already ? '♥ Đã vote' : '♡ Vote cho truyện';
+          document.getElementById('novel-vote-badge').textContent = `♥ ${(res.votes || 0).toLocaleString('vi-VN')} vote`;
+        } catch {}
+      });
+    }
   }
 
   /* ---------------- 3. CHAPTER READER ---------------- */
@@ -274,6 +301,13 @@
         </div>
         ${navHtml}
 
+        <div class="reader-vote-bar">
+          <button type="button" id="reader-vote-btn" class="btn btn-sm ${localStorage.getItem('yn_voted_' + novel.id) ? 'btn-voted' : ''}">
+            ${localStorage.getItem('yn_voted_' + novel.id) ? '♥ Đã vote' : '♡ Vote cho truyện'} (<span id="reader-vote-count">${(novel.votes || 0).toLocaleString('vi-VN')}</span>)
+          </button>
+          <span class="reader-stat-pill">👁 ${(novel.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
+        </div>
+
         <section class="chapter-comments" id="chapter-comments">
           <h3 class="cmt-section-title">◈ Bình luận chương (<span id="chapter-cmt-total">0</span>)</h3>
           <div class="cmt-form" id="chapter-cmt-form">
@@ -295,6 +329,24 @@
 
     const shell = document.getElementById('reader-shell');
     const body = document.getElementById('reader-body');
+    const readerVoteBtn = document.getElementById('reader-vote-btn');
+    if (readerVoteBtn) {
+      readerVoteBtn.addEventListener('click', async () => {
+        const key = 'yn_voted_' + novel.id;
+        const already = Boolean(localStorage.getItem(key));
+        try {
+          const res = await api(`/api/novels/${encodeURIComponent(novel.id)}/vote`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ delta: already ? -1 : 1 }),
+          });
+          if (already) localStorage.removeItem(key);
+          else localStorage.setItem(key, '1');
+          readerVoteBtn.classList.toggle('btn-voted', !already);
+          readerVoteBtn.innerHTML = `${!already ? '♥ Đã vote' : '♡ Vote cho truyện'} (<span id="reader-vote-count">${(res.votes || 0).toLocaleString('vi-VN')}</span>)`;
+        } catch {}
+      });
+    }
     document.querySelectorAll('[data-theme]').forEach((b) => {
       b.addEventListener('click', () => {
         const t = b.dataset.theme;
@@ -322,7 +374,17 @@
 
     const lineNodes = [];
     let lineCounter = 0;
-    body.querySelectorAll('p, h2, h3, blockquote, li').forEach((el) => {
+    const isBlockEl = (el) => /^(P|DIV|H2|H3|BLOCKQUOTE|LI)$/.test(el.tagName);
+    // Normalize any bare text nodes at top level of #reader-body into <p>
+    Array.from(body.childNodes).forEach((node) => {
+      if (node.nodeType === 3 && node.textContent.trim()) {
+        const p = document.createElement('p');
+        p.textContent = node.textContent.trim();
+        body.replaceChild(p, node);
+      }
+    });
+    body.querySelectorAll('p, div, h2, h3, blockquote, li').forEach((el) => {
+      if (Array.from(el.children).some(isBlockEl)) return;
       const txt = (el.textContent || '').trim();
       if (!txt) return;
       const idx = lineCounter++;

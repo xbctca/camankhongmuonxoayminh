@@ -595,6 +595,11 @@ a { color: inherit; }
   position: relative;
   padding-right: 40px;
 }
+.reader-body *:not(img):not(.line-cmt-btn):not(.line-cmt-btn *) {
+  background-color: transparent !important;
+  color: inherit !important;
+  font-family: inherit !important;
+}
 .line-cmt-btn {
   position: absolute;
   right: 0;
@@ -699,4 +704,22 @@ a { color: inherit; }
   font-size: 14px;
   color: #444;
   line-height: 1.6;
+}
+.btn-voted {
+  background: var(--pink-soft);
+  color: var(--accent);
+  border-color: #e8b8c9;
+  font-weight: 600;
+}
+.reader-vote-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 20px;
+  font-family: var(--font-sans);
+}
+.reader-stat-pill {
+  font-size: 13px;
+  opacity: 0.72;
 }
