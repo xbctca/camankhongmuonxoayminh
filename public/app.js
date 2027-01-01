@@ -860,8 +860,16 @@
 
     body.addEventListener('click', (e) => {
       const btn = e.target.closest('.line-cmt-btn');
-      if (!btn) return;
-      openLineModal(Number(btn.dataset.line));
+      if (btn) {
+        openLineModal(Number(btn.dataset.line));
+        return;
+      }
+      const lineEl = e.target.closest('.reader-line');
+      const wasSelected = lineEl && lineEl.classList.contains('is-selected');
+      body.querySelectorAll('.reader-line.is-selected').forEach((el) => el.classList.remove('is-selected'));
+      if (lineEl && !wasSelected) {
+        lineEl.classList.add('is-selected');
+      }
     });
 
     const handleDeleteCmt = async (e) => {
