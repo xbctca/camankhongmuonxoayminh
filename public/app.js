@@ -293,6 +293,12 @@
             <button type="button" class="tool-btn" data-fs="-1">A-</button>
             <button type="button" class="tool-btn" data-fs="1">A+</button>
           </div>
+          <div class="reader-vote-bar">
+            <button type="button" id="reader-vote-btn" class="btn btn-sm ${localStorage.getItem('yn_voted_' + novel.id) ? 'btn-voted' : ''}">
+              ${localStorage.getItem('yn_voted_' + novel.id) ? '♥ Đã vote' : '♡ Vote cho truyện'} (<span id="reader-vote-count">${(novel.votes || 0).toLocaleString('vi-VN')}</span>)
+            </button>
+            <span class="reader-stat-pill">👁 ${(novel.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
+          </div>
         </div>
 
         ${navHtml}
@@ -300,13 +306,6 @@
           ${chapter.content}
         </div>
         ${navHtml}
-
-        <div class="reader-vote-bar">
-          <button type="button" id="reader-vote-btn" class="btn btn-sm ${localStorage.getItem('yn_voted_' + novel.id) ? 'btn-voted' : ''}">
-            ${localStorage.getItem('yn_voted_' + novel.id) ? '♥ Đã vote' : '♡ Vote cho truyện'} (<span id="reader-vote-count">${(novel.votes || 0).toLocaleString('vi-VN')}</span>)
-          </button>
-          <span class="reader-stat-pill">👁 ${(novel.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
-        </div>
 
         <section class="chapter-comments" id="chapter-comments">
           <h3 class="cmt-section-title">◈ Bình luận chương (<span id="chapter-cmt-total">0</span>)</h3>
