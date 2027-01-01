@@ -24,6 +24,44 @@ const MIME = {
 };
 
 const activeTokens = new Set();
+const loginAttempts = new Map(); // ip -> { count, lockedUntil }
+const LOCK_MAX_TRIES = 3;
+const LOCK_DURATION_MS = 30 * 60 * 1000;
+const COOKIE_SECRET = process.env.SESSION_SECRET || store.SUPABASE_KEY || 'novel-web-dev-secret';
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (fwd) return String(fwd).split(',')[0].trim();
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function signReaderSession(user) {
+  const payload = Buffer.from(JSON.stringify({ email: user.email, name: user.name, exp: Date.now() + 30 * 86400000 })).toString('base64url');
+  const sig = crypto.createHmac('sha256', COOKIE_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function getReaderSession(req) {
+  const cookies = parseCookies(req);
+  const raw = cookies.yn_reader;
+  if (!raw || !raw.includes('.')) return null;
+  const [payload, sig] = raw.split('.');
+  const expected = crypto.createHmac('sha256', COOKIE_SECRET).update(payload).digest('base64url');
+  if (sig !== expected) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!data.email || (data.exp && Date.now() > data.exp)) return null;
+    return { email: data.email, name: data.name || data.email.split('@')[0] };
+  } catch {
+    return null;
+  }
+}
+
+async function notifyFollowers(novelId, chapter) {
+  try {
+    await store.createNotificationsForFollowers(novelId, chapter);
+  } catch {}
+}
 
 function parseCookies(req) {
   const raw = req.headers.cookie || '';
@@ -188,7 +226,63 @@ const server = http.createServer(async (req, res) => {
         siteTagline: s.siteTagline,
         authed: await isAuthed(req),
         cloudStorage: store.USE_SUPABASE,
+        reader: getReaderSession(req),
+        supabaseUrl: store.SUPABASE_URL,
+        googleLoginEnabled: Boolean(store.USE_SUPABASE),
       });
+    }
+
+    if (method === 'POST' && pathname === '/api/reader/session') {
+      const body = await readBody(req);
+      const accessToken = String(body.accessToken || '').trim();
+      if (!accessToken || !store.USE_SUPABASE) {
+        return sendJson(res, 400, { error: 'Thiếu token đăng nhập Google.' });
+      }
+      const userRes = await fetch(`${store.SUPABASE_URL}/auth/v1/user`, {
+        headers: {
+          apikey: store.SUPABASE_KEY,
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+      if (!userRes.ok) return sendJson(res, 401, { error: 'Phiên đăng nhập Google không hợp lệ.' });
+      const userData = await userRes.json();
+      if (!userData.email) return sendJson(res, 400, { error: 'Tài khoản Google chưa có email.' });
+      const reader = {
+        email: userData.email,
+        name: (userData.user_metadata && (userData.user_metadata.full_name || userData.user_metadata.name)) || userData.email.split('@')[0],
+      };
+      const signed = signReaderSession(reader);
+      return sendJson(res, 200, { reader }, {
+        'Set-Cookie': `yn_reader=${encodeURIComponent(signed)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`,
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/reader/logout') {
+      return sendJson(res, 200, { ok: true }, {
+        'Set-Cookie': 'yn_reader=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
+      });
+    }
+
+    if (method === 'GET' && pathname === '/api/reader/notifications') {
+      const reader = getReaderSession(req);
+      if (!reader) return sendJson(res, 200, { items: [], unreadCount: 0 });
+      const items = await store.getNotifications(reader.email);
+      const unreadCount = items.filter((it) => !it.isRead).length;
+      return sendJson(res, 200, { items, unreadCount });
+    }
+
+    if (method === 'POST' && pathname === '/api/reader/notifications/read') {
+      const reader = getReaderSession(req);
+      if (!reader) return sendJson(res, 401, { error: 'Vui lòng đăng nhập Google.' });
+      const body = await readBody(req);
+      await store.markNotificationsRead(reader.email, body.id || '');
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (method === 'GET' && pathname === '/api/reader/follows') {
+      const reader = getReaderSession(req);
+      if (!reader) return sendJson(res, 200, []);
+      return sendJson(res, 200, await store.getFollowedNovelsByEmail(reader.email));
     }
 
     if (method === 'GET' && pathname === '/api/novels') {
@@ -220,10 +314,13 @@ const server = http.createServer(async (req, res) => {
       const novel = await store.getNovelByIdOrSlug(m[1]);
       if (!novel) return sendJson(res, 404, { error: 'Không tìm thấy truyện.' });
       const includeDrafts = urlObj.searchParams.get('all') === '1' && (await isAuthed(req));
-      const [chaptersRaw, cmtCounts] = await Promise.all([
+      const [chaptersRaw, cmtCounts, follows] = await Promise.all([
         store.getChapters(novel.id),
         store.getCommentCountsByNovel(),
+        store.getFollows(novel.id),
       ]);
+      const reader = getReaderSession(req);
+      const following = Boolean(reader && follows.some((f) => f.email === reader.email.toLowerCase()));
       const pubChapters = chaptersRaw.filter((c) => c.status === 'publish');
       const totalViews = (novel.views || 0) + pubChapters.reduce((s, c) => s + (c.views || 0), 0);
       const totalVotes = (novel.votes || 0) + pubChapters.reduce((s, c) => s + (c.votes || 0), 0);
@@ -236,12 +333,25 @@ const server = http.createServer(async (req, res) => {
           views: totalViews,
           votes: totalVotes,
           commentCount: cmtCounts[novel.id] || 0,
+          followerCount: follows.length,
+          following,
         },
         chapters,
       });
     }
 
+    if (method === 'POST' && (m = pathname.match(/^\/api\/novels\/([^/]+)\/follow$/))) {
+      const reader = getReaderSession(req);
+      if (!reader) return sendJson(res, 401, { error: 'Vui lòng đăng nhập Google để theo dõi truyện.' });
+      const novel = await store.getNovelByIdOrSlug(m[1]);
+      if (!novel) return sendJson(res, 404, { error: 'Không tìm thấy truyện.' });
+      const resFollow = await store.toggleFollow(novel.id, reader.email, reader.name);
+      return sendJson(res, 200, resFollow);
+    }
+
     if (method === 'POST' && (m = pathname.match(/^\/api\/novels\/([^/]+)\/vote$/))) {
+      const reader = getReaderSession(req);
+      if (!reader) return sendJson(res, 401, { error: 'Vui lòng đăng nhập Google để vote truyện.' });
       const novel = await store.getNovelByIdOrSlug(m[1]);
       if (!novel) return sendJson(res, 404, { error: 'Không tìm thấy truyện.' });
       const body = await readBody(req);
@@ -254,6 +364,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'POST' && (m = pathname.match(/^\/api\/chapters\/([^/]+)\/vote$/))) {
+      const reader = getReaderSession(req);
+      if (!reader) return sendJson(res, 401, { error: 'Vui lòng đăng nhập Google để vote chương.' });
       const body = await readBody(req);
       const delta = body.delta === -1 ? -1 : 1;
       const votes = await store.incrementChapterStat(m[1], 'votes', delta);
@@ -293,6 +405,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'POST' && (m = pathname.match(/^\/api\/chapters\/([^/]+)\/comments$/))) {
+      const reader = getReaderSession(req);
+      if (!reader) return sendJson(res, 401, { error: 'Vui lòng đăng nhập Google để bình luận.' });
       const body = await readBody(req);
       if (!body.novelId) return sendJson(res, 400, { error: 'Thiếu thông tin truyện.' });
       const created = await store.createComment({
@@ -300,23 +414,45 @@ const server = http.createServer(async (req, res) => {
         chapterId: m[1],
         lineIndex: body.lineIndex,
         linePreview: body.linePreview,
-        authorName: body.authorName,
+        authorName: body.authorName || reader.name || reader.email,
         content: body.content,
       });
       return sendJson(res, 200, created);
     }
 
     if (method === 'POST' && pathname === '/api/auth/login') {
+      const ip = getClientIp(req);
+      const now = Date.now();
+      const rec = loginAttempts.get(ip) || { count: 0, lockedUntil: 0 };
+      if (rec.lockedUntil > now) {
+        const mins = Math.ceil((rec.lockedUntil - now) / 60000);
+        return sendJson(res, 429, { error: `Bạn đã nhập sai quá 3 lần. Vui lòng thử lại sau ${mins} phút.` });
+      }
+      if (rec.lockedUntil && rec.lockedUntil <= now) {
+        rec.count = 0;
+        rec.lockedUntil = 0;
+      }
+
       const body = await readBody(req);
       const s = await store.getSettings();
       if (!s.adminPassword || String(body.password || '') === s.adminPassword) {
+        loginAttempts.delete(ip);
         const token = crypto.randomBytes(24).toString('hex');
         activeTokens.add(token);
         return sendJson(res, 200, { ok: true }, {
           'Set-Cookie': `yn_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`,
         });
       }
-      return sendJson(res, 401, { error: 'Mật khẩu chưa đúng.' });
+
+      rec.count += 1;
+      if (rec.count >= LOCK_MAX_TRIES) {
+        rec.lockedUntil = now + LOCK_DURATION_MS;
+        loginAttempts.set(ip, rec);
+        return sendJson(res, 429, { error: 'Bạn đã nhập sai mật khẩu 3 lần. Tài khoản tạm khóa 30 phút.' });
+      }
+      loginAttempts.set(ip, rec);
+      const left = LOCK_MAX_TRIES - rec.count;
+      return sendJson(res, 401, { error: `Mật khẩu chưa đúng (còn ${left} lần thử).` });
     }
 
     if (pathname.startsWith('/api/admin')) {
@@ -410,7 +546,11 @@ const server = http.createServer(async (req, res) => {
         if (!String(body.content || '').trim()) {
           return sendJson(res, 400, { error: 'Vui lòng nhập nội dung chương.' });
         }
-        return sendJson(res, 200, await store.createChapter(body));
+        const created = await store.createChapter(body);
+        if (created.status === 'publish') {
+          notifyFollowers(body.novelId, created);
+        }
+        return sendJson(res, 200, created);
       }
 
       if (method === 'PUT' && (m = pathname.match(/^\/api\/admin\/chapters\/([^/]+)$/))) {
