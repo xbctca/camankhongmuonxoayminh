@@ -36,7 +36,7 @@ function getClientIp(req) {
 }
 
 function signReaderSession(user) {
-  const payload = Buffer.from(JSON.stringify({ email: user.email, name: user.name, exp: Date.now() + 30 * 86400000 })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ email: user.email, name: user.name, avatar: user.avatar || '', exp: Date.now() + 30 * 86400000 })).toString('base64url');
   const sig = crypto.createHmac('sha256', COOKIE_SECRET).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
@@ -51,7 +51,7 @@ function getReaderSession(req) {
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (!data.email || (data.exp && Date.now() > data.exp)) return null;
-    return { email: data.email, name: data.name || data.email.split('@')[0] };
+    return { email: data.email, name: data.name || data.email.split('@')[0], avatar: data.avatar || '' };
   } catch {
     return null;
   }
@@ -247,9 +247,11 @@ const server = http.createServer(async (req, res) => {
       if (!userRes.ok) return sendJson(res, 401, { error: 'Phiên đăng nhập Google không hợp lệ.' });
       const userData = await userRes.json();
       if (!userData.email) return sendJson(res, 400, { error: 'Tài khoản Google chưa có email.' });
+      const meta = userData.user_metadata || {};
       const reader = {
         email: userData.email,
-        name: (userData.user_metadata && (userData.user_metadata.full_name || userData.user_metadata.name)) || userData.email.split('@')[0],
+        name: meta.full_name || meta.name || userData.email.split('@')[0],
+        avatar: meta.avatar_url || meta.picture || '',
       };
       const signed = signReaderSession(reader);
       return sendJson(res, 200, { reader }, {
