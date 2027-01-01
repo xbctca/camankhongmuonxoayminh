@@ -995,6 +995,11 @@
           </div>
           <div class="editor-surface" id="editor-surface" contenteditable="true" data-placeholder="Bắt đầu viết chương tiểu thuyết, dán từ Word, hoặc bấm 'Nhập file Word (.docx)'...">${current?.content || ''}</div>
         </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+          <a href="/admin/novel/${esc(novel.id)}" class="btn">Hủy</a>
+          <button type="button" id="publish-ch-btn-bottom" class="btn btn-primary">➤ ${current ? 'Cập nhật chương' : 'Đăng chương'}</button>
+        </div>
       </div>
     `;
 
@@ -1014,6 +1019,27 @@
       stats.textContent = `${count.toLocaleString('vi-VN')} từ · ~${mins} phút đọc`;
     }
     surface.addEventListener('input', updateWordCount);
+    surface.addEventListener('paste', (e) => {
+      const html = e.clipboardData && e.clipboardData.getData('text/html');
+      if (!html) return;
+      e.preventDefault();
+      const tmp = document.createElement('div');
+      tmp.innerHTML = html;
+      tmp.querySelectorAll('script, style, meta, link').forEach((n) => n.remove());
+      tmp.querySelectorAll('*').forEach((el) => {
+        el.removeAttribute('bgcolor');
+        if (el.style) {
+          el.style.background = '';
+          el.style.backgroundColor = '';
+          el.style.color = '';
+          el.style.fontFamily = '';
+          el.style.fontSize = '';
+        }
+        if (el.getAttribute('style') === '') el.removeAttribute('style');
+      });
+      document.execCommand('insertHTML', false, tmp.innerHTML);
+      updateWordCount();
+    });
     updateWordCount();
 
     document.querySelectorAll('[data-cmd]').forEach((b) => {
@@ -1072,7 +1098,7 @@
       e.target.value = '';
     });
 
-    document.getElementById('publish-ch-btn').addEventListener('click', async () => {
+    async function handlePublishChapter() {
       const title = document.getElementById('ch-title').value.trim();
       const content = surface.innerHTML;
       const volumeId = document.getElementById('ch-vol').value;
@@ -1101,7 +1127,10 @@
       } catch (err) {
         showToast(err.message, false);
       }
-    });
+    }
+
+    document.getElementById('publish-ch-btn').addEventListener('click', handlePublishChapter);
+    document.getElementById('publish-ch-btn-bottom').addEventListener('click', handlePublishChapter);
   }
 
   /* ---------------- ROUTER ---------------- */

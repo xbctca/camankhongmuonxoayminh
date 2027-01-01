@@ -561,6 +561,11 @@ a { color: inherit; }
   outline: none;
   background: #fff;
 }
+.editor-surface *:not(img) {
+  background-color: transparent !important;
+  color: inherit !important;
+  font-family: inherit !important;
+}
 .editor-surface:empty:before {
   content: attr(data-placeholder);
   color: #aaa;
