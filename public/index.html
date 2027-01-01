@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cá Mặn Không Muốn Xoay Mình</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;0,700;1,400&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- Clean Radcliffe-style Site Header -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="site-brand">
+        <a href="/" class="site-title" id="site-title">Cá Mặn Không Muốn Xoay Mình</a>
+        <p class="site-tagline" id="site-tagline">Góc nhỏ đọc và lưu trữ tiểu thuyết</p>
+      </div>
+      <nav class="site-nav">
+        <a href="/" class="nav-link">Trang chủ</a>
+        <a href="/admin" class="nav-link nav-admin">Đăng truyện</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="app" class="site-main">
+    <div class="loading-box">Đang tải...</div>
+  </main>
+
+  <footer class="site-footer">
+    <p id="footer-text">Cá Mặn Không Muốn Xoay Mình · Mục lục tự động</p>
+  </footer>
+
+  <!-- In-Chapter Slide-over / Modal TOC -->
+  <div id="toc-modal" class="toc-modal" aria-hidden="true">
+    <div class="toc-modal-backdrop" id="toc-backdrop"></div>
+    <div class="toc-modal-panel">
+      <div class="toc-modal-header">
+        <h3 id="toc-modal-title">Mục lục</h3>
+        <button type="button" class="icon-close" id="toc-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="toc-modal-body" id="toc-modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

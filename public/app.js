@@ -1,0 +1,811 @@
+(function () {
+  'use strict';
+
+  const app = document.getElementById('app');
+  const tocModal = document.getElementById('toc-modal');
+  const tocModalTitle = document.getElementById('toc-modal-title');
+  const tocModalBody = document.getElementById('toc-modal-body');
+
+  let siteInfo = {
+    siteTitle: 'Cá Mặn Không Muốn Xoay Mình',
+    siteTagline: 'Góc nhỏ đọc và lưu trữ tiểu thuyết',
+    authed: false,
+  };
+
+  function esc(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function statusText(st) {
+    if (st === 'completed') return 'Hoàn thành';
+    if (st === 'hiatus') return 'Tạm ngưng';
+    return 'Đang tiến hành';
+  }
+
+  async function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function api(url, opts) {
+    const res = await fetch(url, opts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Có lỗi xảy ra');
+    return data;
+  }
+
+  function navigate(path) {
+    if (window.location.pathname !== path) {
+      history.pushState({}, '', path);
+    }
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a');
+    if (!a) return;
+    const href = a.getAttribute('href');
+    if (!href || href.startsWith('http') || href.startsWith('#') || a.target === '_blank') return;
+    if (href.startsWith('/')) {
+      e.preventDefault();
+      navigate(href);
+    }
+  });
+
+  window.addEventListener('popstate', render);
+
+  // TOC Modal controls
+  function openTocModal(novel, toc, currentId) {
+    tocModalTitle.textContent = `Mục lục — ${novel.title}`;
+    const vols = novel.volumes || [];
+    const grouped = new Map([['', []]]);
+    vols.forEach((v) => grouped.set(v.id, []));
+    toc.forEach((ch) => {
+      const k = grouped.has(ch.volumeId || '') ? (ch.volumeId || '') : '';
+      grouped.get(k).push(ch);
+    });
+
+    let html = `<div style="margin-bottom:12px;"><a href="/truyen/${esc(novel.slug)}" class="btn btn-sm">← Trang thông tin truyện</a></div>`;
+    vols.forEach((v) => {
+      const list = grouped.get(v.id) || [];
+      if (!list.length) return;
+      html += `<div class="toc-vol-title">${esc(v.name)}</div>`;
+      list.forEach((ch) => {
+        html += `<a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}" class="toc-modal-item ${ch.id === currentId ? 'is-current' : ''}">${esc(ch.title)}</a>`;
+      });
+    });
+    const standalone = grouped.get('') || [];
+    if (standalone.length) {
+      if (vols.length) html += `<div class="toc-vol-title">Chương lẻ</div>`;
+      standalone.forEach((ch) => {
+        html += `<a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}" class="toc-modal-item ${ch.id === currentId ? 'is-current' : ''}">${esc(ch.title)}</a>`;
+      });
+    }
+    tocModalBody.innerHTML = html;
+    tocModal.classList.add('is-open');
+  }
+
+  function closeTocModal() {
+    tocModal.classList.remove('is-open');
+  }
+  document.getElementById('toc-close').addEventListener('click', closeTocModal);
+  document.getElementById('toc-backdrop').addEventListener('click', closeTocModal);
+  tocModalBody.addEventListener('click', (e) => {
+    if (e.target.closest('a')) closeTocModal();
+  });
+
+  async function loadSiteInfo() {
+    try {
+      siteInfo = await api('/api/site');
+      document.getElementById('site-title').textContent = siteInfo.siteTitle;
+      document.getElementById('site-tagline').textContent = siteInfo.siteTagline;
+      document.getElementById('footer-text').textContent = `${siteInfo.siteTitle} · Mục lục tự động`;
+    } catch {}
+  }
+
+  /* ---------------- 1. HOME PAGE ---------------- */
+  async function renderHome() {
+    document.title = siteInfo.siteTitle;
+    const novels = await api('/api/novels');
+    app.innerHTML = `
+      <div class="home-toolbar">
+        <h1 class="home-heading">Tất cả truyện (${novels.length})</h1>
+        <input type="search" id="home-search" class="search-input" placeholder="Tìm tên truyện hoặc tác giả..." />
+      </div>
+      <div class="novel-grid" id="novel-grid"></div>
+    `;
+
+    const grid = document.getElementById('novel-grid');
+    function draw(list) {
+      if (!list.length) {
+        grid.innerHTML = `<p style="color:#666;">Chưa có truyện nào. Hãy vào <a href="/admin" style="color:var(--accent);font-weight:600;">Đăng truyện</a> để thêm bộ truyện đầu tiên!</p>`;
+        return;
+      }
+      grid.innerHTML = list
+        .map(
+          (n) => `
+        <a href="/truyen/${esc(n.slug)}" class="novel-card">
+          <div class="novel-cover">
+            ${n.coverUrl ? `<img src="${esc(n.coverUrl)}" alt="${esc(n.title)}" />` : '◈'}
+          </div>
+          <div class="novel-card-body">
+            <h2 class="novel-card-title">${esc(n.title)}</h2>
+            ${n.author ? `<div class="novel-card-author">${esc(n.author)}</div>` : ''}
+            <div class="novel-card-meta">
+              <span class="badge badge-accent">${n.chapterCount} chương</span>
+              <span class="badge">${statusText(n.status)}</span>
+            </div>
+            ${n.latestChapter ? `<div style="font-size:12px;color:#888;margin-bottom:4px;">Mới nhất: ${esc(n.latestChapter.title)}</div>` : ''}
+            <div class="novel-card-desc">${esc(n.description)}</div>
+          </div>
+        </a>`
+        )
+        .join('');
+    }
+    draw(novels);
+
+    document.getElementById('home-search').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      draw(
+        novels.filter(
+          (n) =>
+            n.title.toLowerCase().includes(q) ||
+            (n.author || '').toLowerCase().includes(q)
+        )
+      );
+    });
+  }
+
+  /* ---------------- 2. NOVEL DETAIL & AUTO-TOC ---------------- */
+  async function renderNovel(slug) {
+    const { novel, chapters } = await api(`/api/novels/${encodeURIComponent(slug)}`);
+    document.title = `${novel.title} — ${siteInfo.siteTitle}`;
+    const first = chapters[0];
+    const latest = chapters[chapters.length - 1];
+
+    const vols = novel.volumes || [];
+    const grouped = new Map([['', []]]);
+    vols.forEach((v) => grouped.set(v.id, []));
+    chapters.forEach((ch) => {
+      const k = grouped.has(ch.volumeId || '') ? (ch.volumeId || '') : '';
+      grouped.get(k).push(ch);
+    });
+
+    let tocHtml = '';
+    if (!chapters.length) {
+      tocHtml = '<p style="color:#777;">Truyện hiện chưa có chương nào.</p>';
+    } else {
+      vols.forEach((v) => {
+        const list = grouped.get(v.id) || [];
+        if (!list.length) return;
+        tocHtml += `<div class="toc-vol-title">${esc(v.name)} (${list.length} chương)</div><ul class="toc-list">`;
+        list.forEach((ch) => {
+          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">${(ch.wordCount || 0).toLocaleString('vi-VN')} từ</span></a></li>`;
+        });
+        tocHtml += `</ul>`;
+      });
+      const standalone = grouped.get('') || [];
+      if (standalone.length) {
+        if (vols.length) tocHtml += `<div class="toc-vol-title">Chương lẻ (${standalone.length} chương)</div>`;
+        tocHtml += `<ul class="toc-list">`;
+        standalone.forEach((ch) => {
+          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">${(ch.wordCount || 0).toLocaleString('vi-VN')} từ</span></a></li>`;
+        });
+        tocHtml += `</ul>`;
+      }
+    }
+
+    app.innerHTML = `
+      <div class="novel-hero">
+        <div class="novel-hero-cover">
+          ${novel.coverUrl ? `<img src="${esc(novel.coverUrl)}" alt="${esc(novel.title)}" />` : '◈'}
+        </div>
+        <div class="novel-hero-info">
+          <h1 class="novel-hero-title">${esc(novel.title)}</h1>
+          <div class="novel-hero-meta">
+            ${novel.author ? `<span><strong>Tác giả:</strong> ${esc(novel.author)}</span>` : ''}
+            <span class="badge badge-accent">${chapters.length} chương</span>
+            <span class="badge">${statusText(novel.status)}</span>
+            ${(novel.genres || []).map((g) => `<span class="badge">${esc(g)}</span>`).join('')}
+          </div>
+          <div class="novel-hero-desc">${esc(novel.description || 'Chưa có văn án.')}</div>
+          <div class="cta-row">
+            ${first ? `<a href="/truyen/${esc(novel.slug)}/${esc(first.id)}" class="btn btn-primary">Đọc từ đầu</a>` : ''}
+            ${latest && latest.id !== first?.id ? `<a href="/truyen/${esc(novel.slug)}/${esc(latest.id)}" class="btn">Chương mới nhất</a>` : ''}
+            <a href="/admin/novel/${esc(novel.id)}" class="btn">+ Đăng chương</a>
+          </div>
+        </div>
+      </div>
+
+      <section class="toc-section">
+        <h2 class="toc-heading">◈ Mục lục (${chapters.length} chương)</h2>
+        ${tocHtml}
+      </section>
+    `;
+  }
+
+  /* ---------------- 3. CHAPTER READER ---------------- */
+  async function renderChapter(slug, chapterId) {
+    const data = await api(`/api/novels/${encodeURIComponent(slug)}/chapters/${encodeURIComponent(chapterId)}`);
+    const { novel, chapter, prev, next, toc } = data;
+    document.title = `${chapter.title} — ${novel.title}`;
+
+    const navHtml = `
+      <div class="reader-nav-bar">
+        ${prev ? `<a href="/truyen/${esc(novel.slug)}/${esc(prev.id)}" class="btn btn-sm">← Chương trước</a>` : `<span class="btn btn-sm is-disabled">← Chương trước</span>`}
+        <button type="button" class="btn btn-sm js-open-toc">◈ Mục lục (${toc.length})</button>
+        ${next ? `<a href="/truyen/${esc(novel.slug)}/${esc(next.id)}" class="btn btn-sm btn-primary">Chương sau →</a>` : `<span class="btn btn-sm is-disabled">Chương sau →</span>`}
+      </div>
+    `;
+
+    const savedTheme = localStorage.getItem('yn_reader_theme') || 'light';
+    const savedSize = Number(localStorage.getItem('yn_reader_fs')) || 18;
+
+    app.innerHTML = `
+      <article class="reader-shell theme-${esc(savedTheme)}" id="reader-shell">
+        <div class="reader-top-meta">
+          <a href="/truyen/${esc(novel.slug)}" class="reader-novel-link">◈ ${esc(novel.title)}</a>
+          <h1 class="reader-chapter-title">${esc(chapter.title)}</h1>
+          <div class="reader-tools">
+            <button type="button" class="tool-btn" data-theme="light">Sáng</button>
+            <button type="button" class="tool-btn" data-theme="sepia">Sepia</button>
+            <button type="button" class="tool-btn" data-theme="dark">Tối</button>
+            <button type="button" class="tool-btn" data-fs="-1">A-</button>
+            <button type="button" class="tool-btn" data-fs="1">A+</button>
+          </div>
+        </div>
+
+        ${navHtml}
+        <div class="reader-body" id="reader-body" style="font-size:${savedSize}px;">
+          ${chapter.content}
+        </div>
+        ${navHtml}
+      </article>
+    `;
+
+    document.querySelectorAll('.js-open-toc').forEach((btn) => {
+      btn.addEventListener('click', () => openTocModal(novel, toc, chapter.id));
+    });
+
+    const shell = document.getElementById('reader-shell');
+    const body = document.getElementById('reader-body');
+    document.querySelectorAll('[data-theme]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const t = b.dataset.theme;
+        shell.classList.remove('theme-light', 'theme-sepia', 'theme-dark');
+        shell.classList.add('theme-' + t);
+        localStorage.setItem('yn_reader_theme', t);
+      });
+    });
+    document.querySelectorAll('[data-fs]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const cur = parseInt(body.style.fontSize, 10) || 18;
+        const nextSize = Math.min(28, Math.max(14, cur + Number(b.dataset.fs)));
+        body.style.fontSize = nextSize + 'px';
+        localStorage.setItem('yn_reader_fs', nextSize);
+      });
+    });
+  }
+
+  /* ---------------- 4. ADMIN DASHBOARD ---------------- */
+  async function ensureAdminAuth() {
+    await loadSiteInfo();
+    if (siteInfo.authed) return true;
+    app.innerHTML = `
+      <div class="admin-wrap" style="max-width:420px;margin-top:40px;">
+        <div class="admin-card">
+          <h1 class="admin-title" style="margin-bottom:8px;">◈ Đăng nhập quản trị</h1>
+          <p style="font-size:13.5px;color:#666;margin:0 0 16px;">Mật khẩu mặc định là <code>admin</code> (bạn có thể đổi sau).</p>
+          <div id="login-err" class="toast toast-err"></div>
+          <div class="field">
+            <label>Mật khẩu</label>
+            <input type="password" id="admin-pw" class="input" value="" placeholder="Nhập mật khẩu..." />
+          </div>
+          <button type="button" id="login-btn" class="btn btn-primary" style="width:100%;">Đăng nhập</button>
+        </div>
+      </div>
+    `;
+    return new Promise((resolve) => {
+      const submit = async () => {
+        const pw = document.getElementById('admin-pw').value;
+        try {
+          await api('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: pw }),
+          });
+          siteInfo.authed = true;
+          resolve(true);
+        } catch (err) {
+          const box = document.getElementById('login-err');
+          box.textContent = err.message;
+          box.classList.add('is-show');
+        }
+      };
+      document.getElementById('login-btn').addEventListener('click', submit);
+      document.getElementById('admin-pw').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') submit();
+      });
+    });
+  }
+
+  async function renderAdminHome() {
+    if (!(await ensureAdminAuth())) return;
+    document.title = `Quản lý truyện — ${siteInfo.siteTitle}`;
+    const novels = await api('/api/novels');
+
+    app.innerHTML = `
+      <div class="admin-wrap">
+        <div class="admin-header">
+          <h1 class="admin-title">◈ Quản Lý Truyện</h1>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="toggle-new-novel" class="btn btn-primary">+ Tạo truyện mới</button>
+            <button type="button" id="toggle-settings" class="btn">Cài đặt web</button>
+          </div>
+        </div>
+
+        <div id="admin-toast" class="toast"></div>
+
+        <!-- New Novel Form -->
+        <div class="admin-card" id="new-novel-card" style="display:none;">
+          <h2>Tạo bộ truyện mới</h2>
+          <div class="form-row-2">
+            <div class="field">
+              <label>Tên truyện *</label>
+              <input type="text" id="n-title" class="input" placeholder="VD: Khó Kìm Lòng Nổi" />
+            </div>
+            <div class="field">
+              <label>Tác giả</label>
+              <input type="text" id="n-author" class="input" placeholder="VD: Thảo Tửu Đích Khiếu Hoa Tử" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label>Tình trạng</label>
+              <select id="n-status" class="select">
+                <option value="ongoing">Đang tiến hành</option>
+                <option value="completed">Hoàn thành</option>
+                <option value="hiatus">Tạm ngưng</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Thể loại (cách nhau dấu phẩy)</label>
+              <input type="text" id="n-genres" class="input" placeholder="Bách hợp, Niên hạ, Đô thị" />
+            </div>
+          </div>
+          <div class="field">
+            <label>Ảnh bìa (tùy chọn)</label>
+            <input type="file" id="n-cover-file" accept="image/*" />
+            <input type="hidden" id="n-cover-url" />
+          </div>
+          <div class="field">
+            <label>Văn án / Giới thiệu</label>
+            <textarea id="n-desc" class="textarea" rows="4" placeholder="Nhập tóm tắt truyện..."></textarea>
+          </div>
+          <button type="button" id="save-novel-btn" class="btn btn-primary">Lưu &amp; Bắt đầu đăng chương</button>
+        </div>
+
+        <!-- Site Settings -->
+        <div class="admin-card" id="settings-card" style="display:none;">
+          <h2>Cài đặt trang web</h2>
+          <div class="form-row-2">
+            <div class="field">
+              <label>Tên trang web</label>
+              <input type="text" id="s-title" class="input" value="${esc(siteInfo.siteTitle)}" />
+            </div>
+            <div class="field">
+              <label>Khẩu hiệu (Tagline)</label>
+              <input type="text" id="s-tagline" class="input" value="${esc(siteInfo.siteTagline)}" />
+            </div>
+          </div>
+          <div class="field" style="max-width:300px;">
+            <label>Đổi mật khẩu quản trị (để trống nếu giữ nguyên)</label>
+            <input type="password" id="s-pw" class="input" placeholder="Mật khẩu mới..." />
+          </div>
+          <button type="button" id="save-settings-btn" class="btn btn-primary">Lưu cài đặt</button>
+        </div>
+
+        <!-- Novels List -->
+        <div class="admin-card">
+          <h2>Danh sách truyện (${novels.length})</h2>
+          ${
+            novels.length
+              ? novels
+                  .map(
+                    (n) => `
+              <div class="chapter-admin-row">
+                <div>
+                  <div style="font-weight:700;font-size:16px;">${esc(n.title)}</div>
+                  <div style="font-size:12.5px;color:#666;">${esc(n.author || 'Chưa rõ tác giả')} · ${n.chapterCount} chương · ${statusText(n.status)}</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <a href="/admin/novel/${esc(n.id)}/chapter" class="btn btn-sm btn-primary">+ Đăng chương</a>
+                  <a href="/admin/novel/${esc(n.id)}" class="btn btn-sm">Quản lý chương</a>
+                  <a href="/truyen/${esc(n.slug)}" class="btn btn-sm">Xem truyện</a>
+                  <button type="button" class="btn btn-sm btn-danger js-del-novel" data-id="${esc(n.id)}">Xóa</button>
+                </div>
+              </div>`
+                  )
+                  .join('')
+              : '<p style="color:#666;">Chưa có truyện nào. Bấm "+ Tạo truyện mới" ở trên để bắt đầu.</p>'
+          }
+        </div>
+      </div>
+    `;
+
+    const showToast = (msg, ok = true) => {
+      const t = document.getElementById('admin-toast');
+      t.className = `toast is-show ${ok ? 'toast-ok' : 'toast-err'}`;
+      t.textContent = msg;
+    };
+
+    document.getElementById('toggle-new-novel').addEventListener('click', () => {
+      const c = document.getElementById('new-novel-card');
+      c.style.display = c.style.display === 'none' ? 'block' : 'none';
+    });
+    document.getElementById('toggle-settings').addEventListener('click', () => {
+      const c = document.getElementById('settings-card');
+      c.style.display = c.style.display === 'none' ? 'block' : 'none';
+    });
+
+    document.getElementById('n-cover-file').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const dataBase64 = await fileToBase64(file);
+      const res = await api('/api/admin/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: file.name, dataBase64 }),
+      });
+      document.getElementById('n-cover-url').value = res.url;
+      showToast('Đã tải ảnh bìa lên!');
+    });
+
+    document.getElementById('save-novel-btn').addEventListener('click', async () => {
+      try {
+        const novel = await api('/api/admin/novels', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: document.getElementById('n-title').value,
+            author: document.getElementById('n-author').value,
+            status: document.getElementById('n-status').value,
+            genres: document.getElementById('n-genres').value,
+            coverUrl: document.getElementById('n-cover-url').value,
+            description: document.getElementById('n-desc').value,
+          }),
+        });
+        navigate(`/admin/novel/${novel.id}/chapter`);
+      } catch (err) {
+        showToast(err.message, false);
+      }
+    });
+
+    document.getElementById('save-settings-btn').addEventListener('click', async () => {
+      try {
+        const payload = {
+          siteTitle: document.getElementById('s-title').value,
+          siteTagline: document.getElementById('s-tagline').value,
+        };
+        const pw = document.getElementById('s-pw').value;
+        if (pw) payload.adminPassword = pw;
+        await api('/api/admin/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        await loadSiteInfo();
+        showToast('Đã lưu cài đặt trang web!');
+      } catch (err) {
+        showToast(err.message, false);
+      }
+    });
+
+    document.querySelectorAll('.js-del-novel').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Xóa truyện này và toàn bộ các chương bên trong?')) return;
+        await api(`/api/admin/novels/${btn.dataset.id}`, { method: 'DELETE' });
+        renderAdminHome();
+      });
+    });
+  }
+
+  async function renderAdminNovelManage(novelId) {
+    if (!(await ensureAdminAuth())) return;
+    const { novel, chapters } = await api(`/api/novels/${encodeURIComponent(novelId)}?all=1`);
+    document.title = `Quản lý chương — ${novel.title}`;
+
+    app.innerHTML = `
+      <div class="admin-wrap">
+        <div class="admin-header">
+          <div>
+            <a href="/admin" style="font-size:13px;color:#666;text-decoration:none;">‹ Quay lại danh sách truyện</a>
+            <h1 class="admin-title" style="margin-top:4px;">◈ ${esc(novel.title)}</h1>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="add-vol-btn" class="btn">+ Tạo tập</button>
+            <a href="/truyen/${esc(novel.slug)}" class="btn">Xem mục lục ngoài web ↗</a>
+            <a href="/admin/novel/${esc(novel.id)}/chapter" class="btn btn-primary">+ Đăng chương mới</a>
+          </div>
+        </div>
+
+        <div class="admin-card">
+          <h2>Danh sách chương (${chapters.length}) — Mục lục tự động đồng bộ</h2>
+          ${
+            chapters.length
+              ? chapters
+                  .map(
+                    (ch, idx) => `
+              <div class="chapter-admin-row">
+                <div>
+                  <div style="font-weight:600;">${esc(ch.title)}</div>
+                  <div style="font-size:12px;color:#777;">
+                    ${ch.status === 'draft' ? '<span class="badge">Bản nháp</span>' : '<span class="badge badge-accent">Đã đăng</span>'}
+                    · ${(ch.wordCount || 0).toLocaleString('vi-VN')} từ
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  ${idx > 0 ? `<button type="button" class="btn btn-sm js-move" data-idx="${idx}" data-dir="-1" title="Lên">↑</button>` : ''}
+                  ${idx < chapters.length - 1 ? `<button type="button" class="btn btn-sm js-move" data-idx="${idx}" data-dir="1" title="Xuống">↓</button>` : ''}
+                  <a href="/admin/novel/${esc(novel.id)}/chapter/${esc(ch.id)}" class="btn btn-sm">Sửa</a>
+                  <button type="button" class="btn btn-sm btn-danger js-del-ch" data-id="${esc(ch.id)}">Xóa</button>
+                </div>
+              </div>`
+                  )
+                  .join('')
+              : '<p style="color:#666;">Chưa có chương nào. Hãy bấm "+ Đăng chương mới".</p>'
+          }
+        </div>
+      </div>
+    `;
+
+    document.getElementById('add-vol-btn').addEventListener('click', async () => {
+      const name = prompt('Nhập tên tập mới (VD: Tập 1: Khởi đầu):');
+      if (!name || !name.trim()) return;
+      await api(`/api/admin/novels/${novel.id}/volumes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() }),
+      });
+      renderAdminNovelManage(novelId);
+    });
+
+    document.querySelectorAll('.js-del-ch').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Xóa chương này?')) return;
+        await api(`/api/admin/chapters/${btn.dataset.id}`, { method: 'DELETE' });
+        renderAdminNovelManage(novelId);
+      });
+    });
+
+    document.querySelectorAll('.js-move').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const i = Number(btn.dataset.idx);
+        const dir = Number(btn.dataset.dir);
+        const copy = [...chapters];
+        const tmp = copy[i];
+        copy[i] = copy[i + dir];
+        copy[i + dir] = tmp;
+        const items = copy.map((c, orderIdx) => ({ id: c.id, order: orderIdx + 1 }));
+        await api('/api/admin/chapters/reorder', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items }),
+        });
+        renderAdminNovelManage(novelId);
+      });
+    });
+  }
+
+  async function renderAdminChapterEditor(novelId, chapterId) {
+    if (!(await ensureAdminAuth())) return;
+    const { novel, chapters } = await api(`/api/novels/${encodeURIComponent(novelId)}?all=1`);
+    let current = null;
+    if (chapterId) {
+      const detail = await api(`/api/novels/${encodeURIComponent(novel.slug)}/chapters/${encodeURIComponent(chapterId)}`);
+      current = detail.chapter;
+    }
+
+    document.title = `${current ? 'Sửa chương' : 'Đăng chương mới'} — ${novel.title}`;
+    const vols = novel.volumes || [];
+
+    app.innerHTML = `
+      <div class="admin-wrap">
+        <div class="admin-header">
+          <div>
+            <a href="/admin/novel/${esc(novel.id)}" style="font-size:13px;color:#666;text-decoration:none;">‹ Quay lại ${esc(novel.title)}</a>
+            <h1 class="admin-title" style="margin-top:4px;">◈ ${current ? 'Chỉnh Sửa Chương Tiểu Thuyết' : 'Đăng Chương Tiểu Thuyết'}</h1>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <a href="/admin/novel/${esc(novel.id)}" class="btn">Hủy</a>
+            <button type="button" id="publish-ch-btn" class="btn btn-primary">➤ ${current ? 'Cập nhật chương' : 'Đăng chương'}</button>
+          </div>
+        </div>
+
+        <div id="ch-toast" class="toast"></div>
+
+        <div class="admin-card">
+          <div class="form-row-2">
+            <div class="field">
+              <label>Thuộc tập (Volume)</label>
+              <select id="ch-vol" class="select">
+                <option value="">-- Chưa phân tập (Chương lẻ) --</option>
+                ${vols.map((v) => `<option value="${esc(v.id)}" ${current?.volumeId === v.id ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label>Chế độ xuất bản</label>
+              <select id="ch-status" class="select">
+                <option value="publish" ${!current || current.status === 'publish' ? 'selected' : ''}>Xuất bản ngay</option>
+                <option value="draft" ${current?.status === 'draft' ? 'selected' : ''}>Lưu bản nháp</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label>Tên chương *</label>
+            <input type="text" id="ch-title" class="input" value="${esc(current?.title || '')}" placeholder="VD: Chương ${chapters.length + 1}: Mở đầu" />
+          </div>
+        </div>
+
+        <div class="admin-card" style="padding:0;overflow:hidden;">
+          <div class="editor-toolbar">
+            <input type="file" id="docx-file" accept=".docx" hidden />
+            <button type="button" class="tb-btn" id="docx-btn">📄 Nhập file Word (.docx)</button>
+            <button type="button" class="tb-btn" data-cmd="bold"><b>B</b></button>
+            <button type="button" class="tb-btn" data-cmd="italic"><i>I</i></button>
+            <button type="button" class="tb-btn" data-cmd="underline"><u>U</u></button>
+            <button type="button" class="tb-btn" id="divider-btn">✦ Phân cảnh</button>
+            <input type="file" id="inline-img-file" accept="image/*" hidden />
+            <button type="button" class="tb-btn" id="inline-img-btn">🖼 Chèn ảnh</button>
+            <span class="editor-stats" id="editor-stats">0 từ</span>
+          </div>
+          <div class="editor-surface" id="editor-surface" contenteditable="true" data-placeholder="Bắt đầu viết chương tiểu thuyết, dán từ Word, hoặc bấm 'Nhập file Word (.docx)'...">${current?.content || ''}</div>
+        </div>
+      </div>
+    `;
+
+    const surface = document.getElementById('editor-surface');
+    const stats = document.getElementById('editor-stats');
+    const toast = document.getElementById('ch-toast');
+
+    function showToast(msg, ok = true) {
+      toast.className = `toast is-show ${ok ? 'toast-ok' : 'toast-err'}`;
+      toast.textContent = msg;
+    }
+
+    function updateWordCount() {
+      const txt = (surface.innerText || '').replace(/\s+/g, ' ').trim();
+      const count = txt ? txt.split(' ').length : 0;
+      const mins = count ? Math.max(1, Math.ceil(count / 200)) : 0;
+      stats.textContent = `${count.toLocaleString('vi-VN')} từ · ~${mins} phút đọc`;
+    }
+    surface.addEventListener('input', updateWordCount);
+    updateWordCount();
+
+    document.querySelectorAll('[data-cmd]').forEach((b) => {
+      b.addEventListener('click', () => {
+        surface.focus();
+        document.execCommand(b.dataset.cmd, false, null);
+      });
+    });
+
+    document.getElementById('divider-btn').addEventListener('click', () => {
+      surface.focus();
+      document.execCommand('insertHTML', false, '<p class="scene-break">✦ ✦ ✦</p><p><br></p>');
+    });
+
+    document.getElementById('inline-img-btn').addEventListener('click', () => {
+      document.getElementById('inline-img-file').click();
+    });
+    document.getElementById('inline-img-file').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const dataBase64 = await fileToBase64(file);
+      const res = await api('/api/admin/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: file.name, dataBase64 }),
+      });
+      surface.focus();
+      document.execCommand('insertHTML', false, `<p><img src="${res.url}" alt="" /></p><p><br></p>`);
+      e.target.value = '';
+    });
+
+    document.getElementById('docx-btn').addEventListener('click', () => {
+      document.getElementById('docx-file').click();
+    });
+    document.getElementById('docx-file').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      showToast('Đang nhập file Word (.docx)...');
+      try {
+        const dataBase64 = await fileToBase64(file);
+        const res = await api('/api/admin/import-docx', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: file.name, dataBase64 }),
+        });
+        surface.innerHTML = (surface.innerText.trim() ? surface.innerHTML : '') + res.html;
+        const titleInput = document.getElementById('ch-title');
+        if (!titleInput.value.trim() && res.suggestedTitle) {
+          titleInput.value = res.suggestedTitle;
+        }
+        updateWordCount();
+        showToast('Đã nhập xong file Word (.docx)!');
+      } catch (err) {
+        showToast(err.message, false);
+      }
+      e.target.value = '';
+    });
+
+    document.getElementById('publish-ch-btn').addEventListener('click', async () => {
+      const title = document.getElementById('ch-title').value.trim();
+      const content = surface.innerHTML;
+      const volumeId = document.getElementById('ch-vol').value;
+      const status = document.getElementById('ch-status').value;
+
+      if (!title) return showToast('Vui lòng nhập tên chương.', false);
+      if (!surface.innerText.trim() && !content.includes('<img')) {
+        return showToast('Vui lòng nhập nội dung chương.', false);
+      }
+
+      try {
+        if (current) {
+          await api(`/api/admin/chapters/${current.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title, content, volumeId, status }),
+          });
+        } else {
+          await api('/api/admin/chapters', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ novelId: novel.id, title, content, volumeId, status }),
+          });
+        }
+        navigate(`/admin/novel/${novel.id}`);
+      } catch (err) {
+        showToast(err.message, false);
+      }
+    });
+  }
+
+  /* ---------------- ROUTER ---------------- */
+  async function render() {
+    await loadSiteInfo();
+    const p = window.location.pathname.replace(/\/+$/, '') || '/';
+    try {
+      if (p === '/') return await renderHome();
+      if (p === '/admin') return await renderAdminHome();
+
+      let m;
+      if ((m = p.match(/^\/admin\/novel\/([^/]+)\/chapter(?:\/([^/]+))?$/))) {
+        return await renderAdminChapterEditor(m[1], m[2] || '');
+      }
+      if ((m = p.match(/^\/admin\/novel\/([^/]+)$/))) {
+        return await renderAdminNovelManage(m[1]);
+      }
+      if ((m = p.match(/^\/truyen\/([^/]+)\/([^/]+)$/))) {
+        return await renderChapter(m[1], m[2]);
+      }
+      if ((m = p.match(/^\/truyen\/([^/]+)$/))) {
+        return await renderNovel(m[1]);
+      }
+
+      app.innerHTML = `<div class="loading-box">Không tìm thấy trang. <a href="/" style="color:var(--accent);">Về trang chủ</a></div>`;
+    } catch (err) {
+      app.innerHTML = `<div class="loading-box">${esc(err.message)}<br><br><a href="/" class="btn">Về trang chủ</a></div>`;
+    }
+  }
+
+  render();
+})();
