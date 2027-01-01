@@ -376,6 +376,31 @@
 
     const shell = document.getElementById('reader-shell');
     const body = document.getElementById('reader-body');
+
+    // Anti-copy protection for chapter content (keep comment inputs usable)
+    const blockIfReader = (e) => {
+      if (e.target && e.target.closest('input, textarea')) return;
+      e.preventDefault();
+    };
+    body.addEventListener('copy', blockIfReader);
+    body.addEventListener('cut', blockIfReader);
+    body.addEventListener('contextmenu', blockIfReader);
+    body.addEventListener('selectstart', blockIfReader);
+    body.addEventListener('dragstart', blockIfReader);
+    shell.addEventListener('copy', blockIfReader);
+    shell.addEventListener('contextmenu', blockIfReader);
+    shell.tabIndex = -1;
+    const onReaderKeyDown = (e) => {
+      if (!document.getElementById('reader-body')) {
+        document.removeEventListener('keydown', onReaderKeyDown);
+        return;
+      }
+      if (e.target && e.target.closest('input, textarea')) return;
+      if ((e.ctrlKey || e.metaKey) && /^(c|x|a|s|u)$/i.test(e.key)) {
+        e.preventDefault();
+      }
+    };
+    document.addEventListener('keydown', onReaderKeyDown);
     const readerVoteBtn = document.getElementById('reader-vote-btn');
     if (readerVoteBtn) {
       readerVoteBtn.addEventListener('click', async () => {
@@ -857,10 +882,53 @@
             <h1 class="admin-title" style="margin-top:4px;">◈ ${esc(novel.title)}</h1>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="toggle-edit-novel" class="btn">✎ Sửa thông tin truyện</button>
             <button type="button" id="add-vol-btn" class="btn">+ Tạo tập</button>
             <a href="/truyen/${esc(novel.slug)}" class="btn">Xem mục lục ngoài web ↗</a>
             <a href="/admin/novel/${esc(novel.id)}/chapter" class="btn btn-primary">+ Đăng chương mới</a>
           </div>
+        </div>
+
+        <div id="novel-toast" class="toast"></div>
+
+        <div class="admin-card" id="edit-novel-card" style="display:none;">
+          <h2>Chỉnh sửa thông tin truyện</h2>
+          <div class="form-row-2">
+            <div class="field">
+              <label>Tên truyện *</label>
+              <input type="text" id="en-title" class="input" value="${esc(novel.title)}" />
+            </div>
+            <div class="field">
+              <label>Tác giả</label>
+              <input type="text" id="en-author" class="input" value="${esc(novel.author || '')}" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label>Trạng thái</label>
+              <select id="en-status" class="select">
+                <option value="ongoing" ${novel.status === 'ongoing' ? 'selected' : ''}>Đang tiến hành</option>
+                <option value="completed" ${novel.status === 'completed' ? 'selected' : ''}>Hoàn thành</option>
+                <option value="hiatus" ${novel.status === 'hiatus' ? 'selected' : ''}>Tạm ngưng</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Thể loại (cách nhau bằng dấu phẩy)</label>
+              <input type="text" id="en-genres" class="input" value="${esc((novel.genres || []).join(', '))}" />
+            </div>
+          </div>
+          <div class="field">
+            <label>Ảnh bìa (tải file lên hoặc dán link ảnh)</label>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <input type="file" id="en-cover-file" accept="image/*" style="max-width:240px;" />
+              <input type="text" id="en-cover-url" class="input" style="flex:1;min-width:200px;" value="${esc(novel.coverUrl || '')}" placeholder="Hoặc dán URL ảnh bìa..." />
+            </div>
+          </div>
+          <div class="field">
+            <label>Văn án / Giới thiệu</label>
+            <textarea id="en-desc" class="textarea" rows="6">${esc(novel.description || '')}</textarea>
+          </div>
+          <button type="button" id="update-novel-btn" class="btn btn-primary">Lưu thông tin truyện</button>
         </div>
 
         <div class="admin-card">
@@ -902,6 +970,50 @@
         body: JSON.stringify({ name: name.trim() }),
       });
       renderAdminNovelManage(novelId);
+    });
+
+    const showNovelToast = (msg, ok = true) => {
+      const t = document.getElementById('novel-toast');
+      t.className = `toast is-show ${ok ? 'toast-ok' : 'toast-err'}`;
+      t.textContent = msg;
+    };
+
+    document.getElementById('toggle-edit-novel').addEventListener('click', () => {
+      const c = document.getElementById('edit-novel-card');
+      c.style.display = c.style.display === 'none' ? 'block' : 'none';
+    });
+
+    document.getElementById('en-cover-file').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const dataBase64 = await fileToBase64(file);
+      const res = await api('/api/admin/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: file.name, dataBase64 }),
+      });
+      document.getElementById('en-cover-url').value = res.url;
+      showNovelToast('Đã tải ảnh bìa mới lên!');
+    });
+
+    document.getElementById('update-novel-btn').addEventListener('click', async () => {
+      try {
+        await api(`/api/admin/novels/${novel.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: document.getElementById('en-title').value,
+            author: document.getElementById('en-author').value,
+            status: document.getElementById('en-status').value,
+            genres: document.getElementById('en-genres').value,
+            coverUrl: document.getElementById('en-cover-url').value,
+            description: document.getElementById('en-desc').value,
+          }),
+        });
+        renderAdminNovelManage(novelId);
+      } catch (err) {
+        showNovelToast(err.message, false);
+      }
     });
 
     document.querySelectorAll('.js-del-ch').forEach((btn) => {

@@ -607,6 +607,14 @@ a { color: inherit; }
   color: inherit !important;
   font-family: inherit !important;
 }
+.reader-body,
+.reader-chapter-title {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 .line-cmt-btn {
   display: inline-flex;
   align-items: center;
