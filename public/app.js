@@ -10,7 +10,35 @@
     siteTitle: 'Cá Mặn Không Muốn Xoay Mình',
     siteTagline: 'Góc nhỏ đọc và lưu trữ tiểu thuyết',
     authed: false,
+    reader: null,
+    supabaseUrl: '',
+    googleLoginEnabled: false,
   };
+
+  function startGoogleLogin() {
+    if (!siteInfo.supabaseUrl) {
+      alert('Chức năng đăng nhập Google chưa được cấu hình.');
+      return;
+    }
+    const redirectTo = window.location.origin + window.location.pathname;
+    window.location.href = `${siteInfo.supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTo)}`;
+  }
+
+  async function handleOAuthCallback() {
+    const hash = window.location.hash || '';
+    if (!hash.includes('access_token=')) return;
+    const params = new URLSearchParams(hash.slice(1));
+    const accessToken = params.get('access_token');
+    if (!accessToken) return;
+    try {
+      await api('/api/reader/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken }),
+      });
+    } catch {}
+    history.replaceState({}, '', window.location.pathname + window.location.search);
+  }
 
   function esc(str) {
     return String(str || '')
@@ -111,8 +139,193 @@
       document.getElementById('footer-text').textContent = `${siteInfo.siteTitle} · Đọc truyện vui vẻ~`;
       const adminNav = document.getElementById('nav-admin-link');
       if (adminNav) adminNav.style.display = siteInfo.authed ? '' : 'none';
+      const accLabel = document.getElementById('topbar-account-label');
+      if (accLabel) {
+        accLabel.textContent = siteInfo.reader ? siteInfo.reader.name : 'Tài khoản';
+      }
+      refreshNotifBadge();
     } catch {}
   }
+
+  /* ---------------- SMART TOPBAR (Auto-hide on scroll down, show on scroll up) ---------------- */
+  const smartTopbar = document.getElementById('smart-topbar');
+  let lastScrollY = window.scrollY || 0;
+  window.addEventListener('scroll', () => {
+    const curY = window.scrollY || 0;
+    if (curY <= 60) {
+      smartTopbar.classList.remove('is-hidden');
+    } else if (curY > lastScrollY + 6) {
+      smartTopbar.classList.add('is-hidden');
+    } else if (curY < lastScrollY - 6) {
+      smartTopbar.classList.remove('is-hidden');
+    }
+    lastScrollY = curY;
+  }, { passive: true });
+
+  const topbarModal = document.getElementById('topbar-modal');
+  const topbarModalTitle = document.getElementById('topbar-modal-title');
+  const topbarModalBody = document.getElementById('topbar-modal-body');
+  const closeTopbarModal = () => topbarModal.classList.remove('is-open');
+  document.getElementById('topbar-close').onclick = closeTopbarModal;
+  document.getElementById('topbar-backdrop').onclick = closeTopbarModal;
+  topbarModalBody.addEventListener('click', (e) => {
+    if (e.target.closest('a')) closeTopbarModal();
+  });
+
+  async function refreshNotifBadge() {
+    const badge = document.getElementById('topbar-notif-badge');
+    if (!badge) return;
+    if (!siteInfo.reader) {
+      badge.style.display = 'none';
+      return;
+    }
+    try {
+      const data = await api('/api/reader/notifications');
+      if (data.unreadCount > 0) {
+        badge.textContent = data.unreadCount > 99 ? '99+' : String(data.unreadCount);
+        badge.style.display = 'inline-flex';
+      } else {
+        badge.style.display = 'none';
+      }
+    } catch {
+      badge.style.display = 'none';
+    }
+  }
+
+  document.getElementById('topbar-search-btn').addEventListener('click', async () => {
+    topbarModalTitle.textContent = '🔍 Tìm kiếm truyện';
+    topbarModalBody.innerHTML = `
+      <input type="search" id="quick-search-input" class="input" placeholder="Nhập tên truyện hoặc tác giả..." autofocus style="margin-bottom:14px;" />
+      <div id="quick-search-results" style="display:flex;flex-direction:column;gap:8px;">Đang tải...</div>
+    `;
+    topbarModal.classList.add('is-open');
+    const resultsEl = document.getElementById('quick-search-results');
+    const inputEl = document.getElementById('quick-search-input');
+    try {
+      const novels = await api('/api/novels');
+      const drawSearch = (q) => {
+        const list = novels.filter(
+          (n) => !q || n.title.toLowerCase().includes(q) || (n.author || '').toLowerCase().includes(q)
+        );
+        if (!list.length) {
+          resultsEl.innerHTML = `<p style="color:#777;font-size:13.5px;">Không tìm thấy truyện phù hợp.</p>`;
+          return;
+        }
+        resultsEl.innerHTML = list
+          .map(
+            (n) => `
+          <a href="/truyen/${esc(n.slug)}" class="toc-modal-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+            <span><strong>${esc(n.title)}</strong>${n.author ? ` <small style="color:#777;">· ${esc(n.author)}</small>` : ''}</span>
+            <span class="badge badge-accent">${n.chapterCount} ch</span>
+          </a>`
+          )
+          .join('');
+      };
+      drawSearch('');
+      inputEl.addEventListener('input', () => drawSearch(inputEl.value.trim().toLowerCase()));
+      setTimeout(() => inputEl.focus(), 50);
+    } catch {
+      resultsEl.innerHTML = `<p style="color:#b91c1c;">Không tải được danh sách truyện.</p>`;
+    }
+  });
+
+  document.getElementById('topbar-notif-btn').addEventListener('click', async () => {
+    topbarModalTitle.textContent = '🔔 Thông báo';
+    if (!siteInfo.reader) {
+      topbarModalBody.innerHTML = `
+        <div style="text-align:center;padding:18px 8px;">
+          <p style="font-size:14px;color:#555;margin:0 0 14px;">Đăng nhập tài khoản Google để theo dõi truyện và nhận thông báo khi có chương mới.</p>
+          <button type="button" id="notif-google-btn" class="btn btn-primary">Đăng nhập Google</button>
+        </div>
+      `;
+      topbarModal.classList.add('is-open');
+      document.getElementById('notif-google-btn').onclick = startGoogleLogin;
+      return;
+    }
+    topbarModalBody.innerHTML = `<p style="color:#777;">Đang tải thông báo...</p>`;
+    topbarModal.classList.add('is-open');
+    try {
+      const data = await api('/api/reader/notifications');
+      const items = data.items || [];
+      if (!items.length) {
+        topbarModalBody.innerHTML = `<p style="color:#777;font-size:14px;">Chưa có thông báo nào. Hãy bấm <strong>🔔 Theo dõi truyện</strong> ở bộ truyện bạn thích để nhận thông báo khi ra chương mới!</p>`;
+        return;
+      }
+      topbarModalBody.innerHTML = `
+        <div style="display:flex;justify-content:flex-end;margin-bottom:10px;">
+          <button type="button" id="mark-all-read-btn" class="btn btn-sm">Đánh dấu đã đọc tất cả</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${items
+            .map(
+              (it) => `
+            <a href="/truyen/${esc(it.novelSlug)}/${esc(it.chapterId)}" class="toc-modal-item js-notif-link" data-id="${esc(it.id)}" style="${it.isRead ? 'opacity:0.7;' : 'background:#fdf2f6;border-left:3px solid var(--accent);'}">
+              <div style="font-weight:700;font-size:14px;">${esc(it.novelTitle)}</div>
+              <div style="font-size:13px;color:var(--accent);">Chương mới: ${esc(it.chapterTitle)}</div>
+            </a>`
+            )
+            .join('')}
+        </div>
+      `;
+      document.getElementById('mark-all-read-btn').onclick = async () => {
+        await api('/api/reader/notifications/read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        refreshNotifBadge();
+        document.getElementById('topbar-notif-btn').click();
+      };
+      topbarModalBody.querySelectorAll('.js-notif-link').forEach((a) => {
+        a.addEventListener('click', () => {
+          api('/api/reader/notifications/read', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: a.dataset.id }),
+          }).then(refreshNotifBadge).catch(() => {});
+        });
+      });
+    } catch {
+      topbarModalBody.innerHTML = `<p style="color:#b91c1c;">Không tải được thông báo.</p>`;
+    }
+  });
+
+  document.getElementById('topbar-account-btn').addEventListener('click', async () => {
+    topbarModalTitle.textContent = '👤 Tài khoản của tôi';
+    if (!siteInfo.reader) {
+      topbarModalBody.innerHTML = `
+        <div style="text-align:center;padding:18px 8px;">
+          <p style="font-size:14px;color:#555;margin:0 0 14px;">Đăng nhập bằng Google để vote, bình luận theo dòng và nhận thông báo khi truyện bạn theo dõi ra chương mới.</p>
+          <button type="button" id="acc-google-btn" class="btn btn-primary">Đăng nhập Google</button>
+        </div>
+      `;
+      topbarModal.classList.add('is-open');
+      document.getElementById('acc-google-btn').onclick = startGoogleLogin;
+      return;
+    }
+    topbarModalBody.innerHTML = `<p style="color:#777;">Đang tải...</p>`;
+    topbarModal.classList.add('is-open');
+    let followed = [];
+    try {
+      followed = await api('/api/reader/follows');
+    } catch {}
+    topbarModalBody.innerHTML = `
+      <div style="padding:12px;border-radius:10px;background:#fdf6f8;margin-bottom:16px;">
+        <div style="font-weight:700;font-size:15px;">${esc(siteInfo.reader.name)}</div>
+        <div style="font-size:13px;color:#666;">${esc(siteInfo.reader.email)}</div>
+      </div>
+      <div style="font-weight:700;font-size:14px;margin-bottom:8px;">◈ Truyện đang theo dõi (${followed.length})</div>
+      <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:18px;">
+        ${
+          followed.length
+            ? followed.map((n) => `<a href="/truyen/${esc(n.slug)}" class="toc-modal-item">${esc(n.title)}</a>`).join('')
+            : `<p style="font-size:13.5px;color:#777;">Bạn chưa theo dõi truyện nào.</p>`
+        }
+      </div>
+      <button type="button" id="acc-logout-btn" class="btn btn-danger" style="width:100%;">Đăng xuất tài khoản</button>
+    `;
+    document.getElementById('acc-logout-btn').onclick = async () => {
+      await api('/api/reader/logout', { method: 'POST' });
+      closeTopbarModal();
+      render();
+    };
+  });
 
   /* ---------------- 1. HOME PAGE ---------------- */
   async function renderHome() {
@@ -273,6 +486,7 @@
             ${first ? `<a href="/truyen/${esc(novel.slug)}/${esc(first.id)}" class="btn btn-primary">Đọc từ đầu</a>` : ''}
             ${latest && latest.id !== first?.id ? `<a href="/truyen/${esc(novel.slug)}/${esc(latest.id)}" class="btn">Chương mới nhất</a>` : ''}
             <button type="button" id="novel-vote-btn" class="btn ${localStorage.getItem('yn_voted_' + novel.id) ? 'btn-voted' : ''}">${localStorage.getItem('yn_voted_' + novel.id) ? '♥ Đã vote' : '♡ Vote cho truyện'}</button>
+            <button type="button" id="novel-follow-btn" class="btn ${novel.following ? 'btn-voted' : ''}">${novel.following ? '🔔 Đang theo dõi' : '🔔 Theo dõi truyện'} (${(novel.followerCount || 0).toLocaleString('vi-VN')})</button>
             ${siteInfo.authed ? `<a href="/admin/novel/${esc(novel.id)}" class="btn">+ Đăng chương</a>` : ''}
           </div>
         </div>
@@ -287,6 +501,10 @@
     const voteBtn = document.getElementById('novel-vote-btn');
     if (voteBtn) {
       voteBtn.addEventListener('click', async () => {
+        if (!siteInfo.reader) {
+          if (confirm('Bạn cần đăng nhập Google để vote truyện. Đăng nhập ngay?')) startGoogleLogin();
+          return;
+        }
         const key = 'yn_voted_' + novel.id;
         const already = Boolean(localStorage.getItem(key));
         try {
@@ -300,7 +518,28 @@
           voteBtn.classList.toggle('btn-voted', !already);
           voteBtn.textContent = !already ? '♥ Đã vote' : '♡ Vote cho truyện';
           document.getElementById('novel-vote-badge').textContent = `♥ ${(res.votes || 0).toLocaleString('vi-VN')} vote`;
-        } catch {}
+        } catch (err) {
+          alert(err.message);
+        }
+      });
+    }
+
+    const followBtn = document.getElementById('novel-follow-btn');
+    if (followBtn) {
+      followBtn.addEventListener('click', async () => {
+        if (!siteInfo.reader) {
+          if (confirm('Bạn cần đăng nhập Google để theo dõi và nhận thông báo khi có chương mới. Đăng nhập ngay?')) {
+            startGoogleLogin();
+          }
+          return;
+        }
+        try {
+          const res = await api(`/api/novels/${encodeURIComponent(novel.id)}/follow`, { method: 'POST' });
+          followBtn.classList.toggle('btn-voted', res.following);
+          followBtn.textContent = `${res.following ? '🔔 Đang theo dõi' : '🔔 Theo dõi truyện'} (${(res.followerCount || 0).toLocaleString('vi-VN')})`;
+        } catch (err) {
+          alert(err.message);
+        }
       });
     }
   }
@@ -357,14 +596,21 @@
 
         <section class="chapter-comments" id="chapter-comments">
           <h3 class="cmt-section-title">◈ Bình luận chương (<span id="chapter-cmt-total">0</span>)</h3>
-          <div class="cmt-form" id="chapter-cmt-form">
-            <input type="text" id="chapter-cmt-name" class="input" placeholder="Tên của bạn (để trống nếu ẩn danh)" value="${esc(localStorage.getItem('yn_reader_name') || '')}" />
-            <textarea id="chapter-cmt-text" class="textarea" rows="3" placeholder="Viết cảm nghĩ của bạn về chương này... (hoặc bấm vào biểu tượng 💬 ở từng dòng để bình luận theo dòng)"></textarea>
-            <div style="display:flex;justify-content:flex-end;">
-              <button type="button" id="chapter-cmt-send" class="btn btn-primary btn-sm">Gửi bình luận</button>
-            </div>
-            <div id="chapter-cmt-err" class="toast toast-err"></div>
-          </div>
+          ${
+            siteInfo.reader
+              ? `<div class="cmt-form" id="chapter-cmt-form">
+                  <div style="font-size:13px;opacity:0.75;">Đang bình luận với tài khoản Google: <strong>${esc(siteInfo.reader.name)}</strong> (${esc(siteInfo.reader.email)})</div>
+                  <textarea id="chapter-cmt-text" class="textarea" rows="3" placeholder="Viết cảm nghĩ của bạn về chương này... (hoặc bấm vào biểu tượng 💬 ở cuối từng dòng để bình luận theo dòng)"></textarea>
+                  <div style="display:flex;justify-content:flex-end;">
+                    <button type="button" id="chapter-cmt-send" class="btn btn-primary btn-sm">Gửi bình luận</button>
+                  </div>
+                  <div id="chapter-cmt-err" class="toast toast-err"></div>
+                </div>`
+              : `<div class="cmt-login-box" style="margin-bottom:16px;padding:12px 14px;border-radius:10px;background:rgba(128,128,128,0.08);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                  <span style="font-size:13.5px;">Đăng nhập bằng tài khoản Google để bình luận và vote chương.</span>
+                  <button type="button" class="btn btn-primary btn-sm js-google-login">Đăng nhập Google</button>
+                </div>`
+          }
           <div class="cmt-list" id="chapter-cmt-list"></div>
         </section>
       </article>
@@ -404,6 +650,10 @@
     const readerVoteBtn = document.getElementById('reader-vote-btn');
     if (readerVoteBtn) {
       readerVoteBtn.addEventListener('click', async () => {
+        if (!siteInfo.reader) {
+          if (confirm('Bạn cần đăng nhập Google để vote chương. Đăng nhập ngay?')) startGoogleLogin();
+          return;
+        }
         const key = 'yn_voted_ch_' + chapter.id;
         const already = Boolean(localStorage.getItem(key));
         try {
@@ -416,9 +666,14 @@
           else localStorage.setItem(key, '1');
           readerVoteBtn.classList.toggle('btn-voted', !already);
           readerVoteBtn.innerHTML = `${!already ? '♥ Đã vote' : '♡ Vote chương này'} (<span id="reader-vote-count">${(res.votes || 0).toLocaleString('vi-VN')}</span>)`;
-        } catch {}
+        } catch (err) {
+          alert(err.message);
+        }
       });
     }
+    shell.querySelectorAll('.js-google-login').forEach((b) => {
+      b.addEventListener('click', startGoogleLogin);
+    });
     document.querySelectorAll('[data-theme]').forEach((b) => {
       b.addEventListener('click', () => {
         const t = b.dataset.theme;
@@ -543,47 +798,57 @@
       cmtModalBody.innerHTML = `
         <blockquote class="cmt-quote">${esc(node ? node.text.slice(0, 180) : '')}${node && node.text.length > 180 ? '...' : ''}</blockquote>
         <div class="cmt-list" id="modal-cmt-list">${renderCommentCards(lineComments)}</div>
-        <div class="cmt-form" style="margin-top:14px;">
-          <input type="text" id="modal-cmt-name" class="input" placeholder="Tên của bạn (để trống nếu ẩn danh)" value="${esc(localStorage.getItem('yn_reader_name') || '')}" />
-          <textarea id="modal-cmt-text" class="textarea" rows="3" placeholder="Viết bình luận cho dòng này..."></textarea>
-          <div style="display:flex;justify-content:flex-end;">
-            <button type="button" id="modal-cmt-send" class="btn btn-primary btn-sm">Gửi bình luận</button>
-          </div>
-          <div id="modal-cmt-err" class="toast toast-err"></div>
-        </div>
+        ${
+          siteInfo.reader
+            ? `<div class="cmt-form" style="margin-top:14px;">
+                <div style="font-size:12.5px;color:#666;">Bình luận với tên: <strong>${esc(siteInfo.reader.name)}</strong></div>
+                <textarea id="modal-cmt-text" class="textarea" rows="3" placeholder="Viết bình luận cho dòng này..."></textarea>
+                <div style="display:flex;justify-content:flex-end;">
+                  <button type="button" id="modal-cmt-send" class="btn btn-primary btn-sm">Gửi bình luận</button>
+                </div>
+                <div id="modal-cmt-err" class="toast toast-err"></div>
+              </div>`
+            : `<div style="margin-top:14px;padding:12px;border-radius:10px;background:#f8f5f6;text-align:center;">
+                <p style="font-size:13.5px;margin:0 0 10px;color:#555;">Vui lòng đăng nhập Google để bình luận dòng này.</p>
+                <button type="button" id="modal-google-login" class="btn btn-primary btn-sm">Đăng nhập Google</button>
+              </div>`
+        }
       `;
       cmtModal.classList.add('is-open');
 
-      document.getElementById('modal-cmt-send').onclick = async () => {
-        const name = document.getElementById('modal-cmt-name').value.trim();
-        const content = document.getElementById('modal-cmt-text').value.trim();
-        const errEl = document.getElementById('modal-cmt-err');
-        errEl.style.display = 'none';
-        if (!content) {
-          errEl.textContent = 'Vui lòng nhập nội dung bình luận.';
-          errEl.style.display = 'block';
-          return;
-        }
-        if (name) localStorage.setItem('yn_reader_name', name);
-        try {
-          const created = await api(`/api/chapters/${encodeURIComponent(chapter.id)}/comments`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              novelId: novel.id,
-              lineIndex: idx,
-              linePreview: node ? node.text.slice(0, 140) : '',
-              authorName: name,
-              content,
-            }),
-          });
-          allComments.push(created);
-          refreshCommentViews();
-        } catch (err) {
-          errEl.textContent = err.message;
-          errEl.style.display = 'block';
-        }
-      };
+      const modalLoginBtn = document.getElementById('modal-google-login');
+      if (modalLoginBtn) modalLoginBtn.onclick = startGoogleLogin;
+
+      const modalSendBtn = document.getElementById('modal-cmt-send');
+      if (modalSendBtn) {
+        modalSendBtn.onclick = async () => {
+          const content = document.getElementById('modal-cmt-text').value.trim();
+          const errEl = document.getElementById('modal-cmt-err');
+          errEl.style.display = 'none';
+          if (!content) {
+            errEl.textContent = 'Vui lòng nhập nội dung bình luận.';
+            errEl.style.display = 'block';
+            return;
+          }
+          try {
+            const created = await api(`/api/chapters/${encodeURIComponent(chapter.id)}/comments`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                novelId: novel.id,
+                lineIndex: idx,
+                linePreview: node ? node.text.slice(0, 140) : '',
+                content,
+              }),
+            });
+            allComments.push(created);
+            refreshCommentViews();
+          } catch (err) {
+            errEl.textContent = err.message;
+            errEl.style.display = 'block';
+          }
+        };
+      }
     }
 
     body.addEventListener('click', (e) => {
@@ -608,37 +873,37 @@
     shell.addEventListener('click', handleDeleteCmt);
     cmtModalBody.onclick = handleDeleteCmt;
 
-    document.getElementById('chapter-cmt-send').addEventListener('click', async () => {
-      const name = document.getElementById('chapter-cmt-name').value.trim();
-      const textEl = document.getElementById('chapter-cmt-text');
-      const content = textEl.value.trim();
-      const errEl = document.getElementById('chapter-cmt-err');
-      errEl.style.display = 'none';
-      if (!content) {
-        errEl.textContent = 'Vui lòng nhập nội dung bình luận.';
-        errEl.style.display = 'block';
-        return;
-      }
-      if (name) localStorage.setItem('yn_reader_name', name);
-      try {
-        const created = await api(`/api/chapters/${encodeURIComponent(chapter.id)}/comments`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            novelId: novel.id,
-            lineIndex: -1,
-            authorName: name,
-            content,
-          }),
-        });
-        textEl.value = '';
-        allComments.push(created);
-        refreshCommentViews();
-      } catch (err) {
-        errEl.textContent = err.message;
-        errEl.style.display = 'block';
-      }
-    });
+    const chSendBtn = document.getElementById('chapter-cmt-send');
+    if (chSendBtn) {
+      chSendBtn.addEventListener('click', async () => {
+        const textEl = document.getElementById('chapter-cmt-text');
+        const content = textEl.value.trim();
+        const errEl = document.getElementById('chapter-cmt-err');
+        errEl.style.display = 'none';
+        if (!content) {
+          errEl.textContent = 'Vui lòng nhập nội dung bình luận.';
+          errEl.style.display = 'block';
+          return;
+        }
+        try {
+          const created = await api(`/api/chapters/${encodeURIComponent(chapter.id)}/comments`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              novelId: novel.id,
+              lineIndex: -1,
+              content,
+            }),
+          });
+          textEl.value = '';
+          allComments.push(created);
+          refreshCommentViews();
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.style.display = 'block';
+        }
+      });
+    }
 
     try {
       allComments = await api(`/api/chapters/${encodeURIComponent(chapter.id)}/comments`);
@@ -653,8 +918,7 @@
     app.innerHTML = `
       <div class="admin-wrap" style="max-width:420px;margin-top:40px;">
         <div class="admin-card">
-          <h1 class="admin-title" style="margin-bottom:8px;">◈ Đăng nhập quản trị</h1>
-          <p style="font-size:13.5px;color:#666;margin:0 0 16px;">Mật khẩu mặc định là <code>admin</code> (bạn có thể đổi sau).</p>
+          <h1 class="admin-title" style="margin-bottom:16px;">◈ Đăng nhập quản trị</h1>
           <div id="login-err" class="toast toast-err"></div>
           <div class="field">
             <label>Mật khẩu</label>
@@ -1247,6 +1511,7 @@
 
   /* ---------------- ROUTER ---------------- */
   async function render() {
+    await handleOAuthCallback();
     await loadSiteInfo();
     const p = window.location.pathname.replace(/\/+$/, '') || '/';
     try {
