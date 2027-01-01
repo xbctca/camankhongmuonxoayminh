@@ -196,10 +196,12 @@ const server = http.createServer(async (req, res) => {
         novels.map(async (n) => {
           const chs = (await store.getChapters(n.id)).filter((c) => c.status === 'publish');
           const latest = chs.length ? chs[chs.length - 1] : null;
+          const totalViews = (n.views || 0) + chs.reduce((s, c) => s + (c.views || 0), 0);
+          const totalVotes = (n.votes || 0) + chs.reduce((s, c) => s + (c.votes || 0), 0);
           return {
             ...n,
-            views: n.views || 0,
-            votes: n.votes || 0,
+            views: totalViews,
+            votes: totalVotes,
             commentCount: cmtCounts[n.id] || 0,
             chapterCount: chs.length,
             latestChapter: latest ? { id: latest.id, title: latest.title, createdAt: latest.createdAt } : null,
@@ -218,14 +220,17 @@ const server = http.createServer(async (req, res) => {
         store.getChapters(novel.id),
         store.getCommentCountsByNovel(),
       ]);
+      const pubChapters = chaptersRaw.filter((c) => c.status === 'publish');
+      const totalViews = (novel.views || 0) + pubChapters.reduce((s, c) => s + (c.views || 0), 0);
+      const totalVotes = (novel.votes || 0) + pubChapters.reduce((s, c) => s + (c.votes || 0), 0);
       const chapters = chaptersRaw
         .filter((c) => includeDrafts || c.status === 'publish')
         .map(({ content, ...meta }) => meta);
       return sendJson(res, 200, {
         novel: {
           ...novel,
-          views: novel.views || 0,
-          votes: novel.votes || 0,
+          views: totalViews,
+          votes: totalVotes,
           commentCount: cmtCounts[novel.id] || 0,
         },
         chapters,
@@ -237,8 +242,18 @@ const server = http.createServer(async (req, res) => {
       if (!novel) return sendJson(res, 404, { error: 'Không tìm thấy truyện.' });
       const body = await readBody(req);
       const delta = body.delta === -1 ? -1 : 1;
-      const votes = await store.incrementNovelStat(novel.id, 'votes', delta);
-      return sendJson(res, 200, { votes: votes !== null ? votes : (novel.votes || 0) });
+      await store.incrementNovelStat(novel.id, 'votes', delta);
+      const updatedNovel = await store.getNovelByIdOrSlug(novel.id);
+      const pubChapters = (await store.getChapters(novel.id)).filter((c) => c.status === 'publish');
+      const totalVotes = (updatedNovel.votes || 0) + pubChapters.reduce((s, c) => s + (c.votes || 0), 0);
+      return sendJson(res, 200, { votes: totalVotes });
+    }
+
+    if (method === 'POST' && (m = pathname.match(/^\/api\/chapters\/([^/]+)\/vote$/))) {
+      const body = await readBody(req);
+      const delta = body.delta === -1 ? -1 : 1;
+      const votes = await store.incrementChapterStat(m[1], 'votes', delta);
+      return sendJson(res, 200, { votes: votes !== null ? votes : 0 });
     }
 
     if (method === 'GET' && (m = pathname.match(/^\/api\/novels\/([^/]+)\/chapters\/([^/]+)$/))) {
@@ -248,7 +263,8 @@ const server = http.createServer(async (req, res) => {
       const chapters = (await store.getChapters(novel.id)).filter((c) => authed || c.status === 'publish');
       const idx = chapters.findIndex((c) => c.id === m[2]);
       if (idx === -1) return sendJson(res, 404, { error: 'Không tìm thấy chương.' });
-      const nextViews = await store.incrementNovelStat(novel.id, 'views', 1);
+      const ch = chapters[idx];
+      const nextViews = await store.incrementChapterStat(ch.id, 'views', 1);
       return sendJson(res, 200, {
         novel: {
           id: novel.id,
@@ -256,10 +272,12 @@ const server = http.createServer(async (req, res) => {
           title: novel.title,
           author: novel.author,
           volumes: novel.volumes || [],
-          views: nextViews !== null ? nextViews : (novel.views || 0),
-          votes: novel.votes || 0,
         },
-        chapter: chapters[idx],
+        chapter: {
+          ...ch,
+          views: nextViews !== null ? nextViews : (ch.views || 0),
+          votes: ch.votes || 0,
+        },
         prev: idx > 0 ? { id: chapters[idx - 1].id, title: chapters[idx - 1].title } : null,
         next: idx < chapters.length - 1 ? { id: chapters[idx + 1].id, title: chapters[idx + 1].title } : null,
         toc: chapters.map(({ id, title, volumeId, wordCount, order }) => ({ id, title, volumeId, wordCount, order })),
