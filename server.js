@@ -46,6 +46,7 @@ function sendJson(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
     'Content-Length': Buffer.byteLength(body),
     ...extraHeaders,
   });
@@ -187,13 +188,19 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && pathname === '/api/novels') {
-      const novels = await store.getNovels();
+      const [novels, cmtCounts] = await Promise.all([
+        store.getNovels(),
+        store.getCommentCountsByNovel(),
+      ]);
       const result = await Promise.all(
         novels.map(async (n) => {
           const chs = (await store.getChapters(n.id)).filter((c) => c.status === 'publish');
           const latest = chs.length ? chs[chs.length - 1] : null;
           return {
             ...n,
+            views: n.views || 0,
+            votes: n.votes || 0,
+            commentCount: cmtCounts[n.id] || 0,
             chapterCount: chs.length,
             latestChapter: latest ? { id: latest.id, title: latest.title, createdAt: latest.createdAt } : null,
           };
@@ -207,10 +214,31 @@ const server = http.createServer(async (req, res) => {
       const novel = await store.getNovelByIdOrSlug(m[1]);
       if (!novel) return sendJson(res, 404, { error: 'Không tìm thấy truyện.' });
       const includeDrafts = urlObj.searchParams.get('all') === '1' && (await isAuthed(req));
-      const chapters = (await store.getChapters(novel.id))
+      const [chaptersRaw, cmtCounts] = await Promise.all([
+        store.getChapters(novel.id),
+        store.getCommentCountsByNovel(),
+      ]);
+      const chapters = chaptersRaw
         .filter((c) => includeDrafts || c.status === 'publish')
         .map(({ content, ...meta }) => meta);
-      return sendJson(res, 200, { novel, chapters });
+      return sendJson(res, 200, {
+        novel: {
+          ...novel,
+          views: novel.views || 0,
+          votes: novel.votes || 0,
+          commentCount: cmtCounts[novel.id] || 0,
+        },
+        chapters,
+      });
+    }
+
+    if (method === 'POST' && (m = pathname.match(/^\/api\/novels\/([^/]+)\/vote$/))) {
+      const novel = await store.getNovelByIdOrSlug(m[1]);
+      if (!novel) return sendJson(res, 404, { error: 'Không tìm thấy truyện.' });
+      const body = await readBody(req);
+      const delta = body.delta === -1 ? -1 : 1;
+      const votes = await store.incrementNovelStat(novel.id, 'votes', delta);
+      return sendJson(res, 200, { votes: votes !== null ? votes : (novel.votes || 0) });
     }
 
     if (method === 'GET' && (m = pathname.match(/^\/api\/novels\/([^/]+)\/chapters\/([^/]+)$/))) {
@@ -220,8 +248,17 @@ const server = http.createServer(async (req, res) => {
       const chapters = (await store.getChapters(novel.id)).filter((c) => authed || c.status === 'publish');
       const idx = chapters.findIndex((c) => c.id === m[2]);
       if (idx === -1) return sendJson(res, 404, { error: 'Không tìm thấy chương.' });
+      const nextViews = await store.incrementNovelStat(novel.id, 'views', 1);
       return sendJson(res, 200, {
-        novel: { id: novel.id, slug: novel.slug, title: novel.title, author: novel.author, volumes: novel.volumes || [] },
+        novel: {
+          id: novel.id,
+          slug: novel.slug,
+          title: novel.title,
+          author: novel.author,
+          volumes: novel.volumes || [],
+          views: nextViews !== null ? nextViews : (novel.views || 0),
+          votes: novel.votes || 0,
+        },
         chapter: chapters[idx],
         prev: idx > 0 ? { id: chapters[idx - 1].id, title: chapters[idx - 1].title } : null,
         next: idx < chapters.length - 1 ? { id: chapters[idx + 1].id, title: chapters[idx + 1].title } : null,
