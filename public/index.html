@@ -19,7 +19,7 @@
       </div>
       <nav class="site-nav">
         <a href="/" class="nav-link">Trang chủ</a>
-        <a href="/admin" class="nav-link nav-admin">Đăng truyện</a>
+        <a href="/admin" class="nav-link nav-admin" id="nav-admin-link" style="display:none;">Quản lý truyện</a>
       </nav>
     </div>
   </header>
@@ -41,6 +41,18 @@
         <button type="button" class="icon-close" id="toc-close" aria-label="Đóng">✕</button>
       </div>
       <div class="toc-modal-body" id="toc-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Inline Paragraph Comment Modal / Drawer -->
+  <div id="cmt-modal" class="toc-modal" aria-hidden="true">
+    <div class="toc-modal-backdrop" id="cmt-backdrop"></div>
+    <div class="toc-modal-panel cmt-modal-panel">
+      <div class="toc-modal-header">
+        <h3 id="cmt-modal-title">Bình luận dòng</h3>
+        <button type="button" class="icon-close" id="cmt-close" aria-label="Đóng">✕</button>
+      </div>
+      <div class="toc-modal-body" id="cmt-modal-body"></div>
     </div>
   </div>
 

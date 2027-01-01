@@ -109,6 +109,8 @@
       document.getElementById('site-title').textContent = siteInfo.siteTitle;
       document.getElementById('site-tagline').textContent = siteInfo.siteTagline;
       document.getElementById('footer-text').textContent = `${siteInfo.siteTitle} · Mục lục tự động`;
+      const adminNav = document.getElementById('nav-admin-link');
+      if (adminNav) adminNav.style.display = siteInfo.authed ? '' : 'none';
     } catch {}
   }
 
@@ -127,7 +129,9 @@
     const grid = document.getElementById('novel-grid');
     function draw(list) {
       if (!list.length) {
-        grid.innerHTML = `<p style="color:#666;">Chưa có truyện nào. Hãy vào <a href="/admin" style="color:var(--accent);font-weight:600;">Đăng truyện</a> để thêm bộ truyện đầu tiên!</p>`;
+        grid.innerHTML = siteInfo.authed
+          ? `<p style="color:#666;">Chưa có truyện nào. Hãy vào <a href="/admin" style="color:var(--accent);font-weight:600;">Quản lý truyện</a> để thêm bộ truyện đầu tiên!</p>`
+          : `<p style="color:#666;">Hiện chưa có truyện nào được đăng.</p>`;
         return;
       }
       grid.innerHTML = list
@@ -221,7 +225,7 @@
           <div class="cta-row">
             ${first ? `<a href="/truyen/${esc(novel.slug)}/${esc(first.id)}" class="btn btn-primary">Đọc từ đầu</a>` : ''}
             ${latest && latest.id !== first?.id ? `<a href="/truyen/${esc(novel.slug)}/${esc(latest.id)}" class="btn">Chương mới nhất</a>` : ''}
-            <a href="/admin/novel/${esc(novel.id)}" class="btn">+ Đăng chương</a>
+            ${siteInfo.authed ? `<a href="/admin/novel/${esc(novel.id)}" class="btn">+ Đăng chương</a>` : ''}
           </div>
         </div>
       </div>
@@ -269,6 +273,19 @@
           ${chapter.content}
         </div>
         ${navHtml}
+
+        <section class="chapter-comments" id="chapter-comments">
+          <h3 class="cmt-section-title">◈ Bình luận chương (<span id="chapter-cmt-total">0</span>)</h3>
+          <div class="cmt-form" id="chapter-cmt-form">
+            <input type="text" id="chapter-cmt-name" class="input" placeholder="Tên của bạn (để trống nếu ẩn danh)" value="${esc(localStorage.getItem('yn_reader_name') || '')}" />
+            <textarea id="chapter-cmt-text" class="textarea" rows="3" placeholder="Viết cảm nghĩ của bạn về chương này... (hoặc bấm vào biểu tượng 💬 ở từng dòng để bình luận theo dòng)"></textarea>
+            <div style="display:flex;justify-content:flex-end;">
+              <button type="button" id="chapter-cmt-send" class="btn btn-primary btn-sm">Gửi bình luận</button>
+            </div>
+            <div id="chapter-cmt-err" class="toast toast-err"></div>
+          </div>
+          <div class="cmt-list" id="chapter-cmt-list"></div>
+        </section>
       </article>
     `;
 
@@ -294,6 +311,197 @@
         localStorage.setItem('yn_reader_fs', nextSize);
       });
     });
+
+    // Per-line & Chapter Comments
+    const cmtModal = document.getElementById('cmt-modal');
+    const cmtModalTitle = document.getElementById('cmt-modal-title');
+    const cmtModalBody = document.getElementById('cmt-modal-body');
+    const closeCmtModal = () => cmtModal.classList.remove('is-open');
+    document.getElementById('cmt-close').onclick = closeCmtModal;
+    document.getElementById('cmt-backdrop').onclick = closeCmtModal;
+
+    const lineNodes = [];
+    let lineCounter = 0;
+    body.querySelectorAll('p, h2, h3, blockquote, li').forEach((el) => {
+      const txt = (el.textContent || '').trim();
+      if (!txt) return;
+      const idx = lineCounter++;
+      el.classList.add('reader-line');
+      el.dataset.lineIdx = String(idx);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'line-cmt-btn';
+      btn.dataset.line = String(idx);
+      btn.title = 'Bình luận dòng này';
+      btn.innerHTML = `<span class="line-cmt-icon">💬</span><span class="line-cmt-count"></span>`;
+      el.appendChild(btn);
+      lineNodes.push({ idx, text: txt, btn });
+    });
+
+    let allComments = [];
+    let activeLineIdx = null;
+
+    function formatTime(iso) {
+      try {
+        return new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+      } catch {
+        return '';
+      }
+    }
+
+    function renderCommentCards(list) {
+      if (!list.length) return `<p class="cmt-empty">Chưa có bình luận nào. Hãy là người đầu tiên bình luận!</p>`;
+      return list
+        .map(
+          (c) => `
+        <div class="cmt-item">
+          <div class="cmt-item-head">
+            <strong>${esc(c.authorName)}</strong>
+            <span class="cmt-time">${esc(formatTime(c.createdAt))}</span>
+            ${siteInfo.authed ? `<button type="button" class="cmt-del-btn" data-del-cmt="${esc(c.id)}">Xóa</button>` : ''}
+          </div>
+          <div class="cmt-item-body">${esc(c.content).replace(/\n/g, '<br>')}</div>
+        </div>`
+        )
+        .join('');
+    }
+
+    function refreshCommentViews() {
+      const byLine = new Map();
+      const general = [];
+      allComments.forEach((c) => {
+        if (c.lineIndex >= 0) {
+          if (!byLine.has(c.lineIndex)) byLine.set(c.lineIndex, []);
+          byLine.get(c.lineIndex).push(c);
+        } else {
+          general.push(c);
+        }
+      });
+
+      lineNodes.forEach(({ idx, btn }) => {
+        const cnt = (byLine.get(idx) || []).length;
+        btn.classList.toggle('has-comments', cnt > 0);
+        btn.querySelector('.line-cmt-count').textContent = cnt > 0 ? String(cnt) : '';
+      });
+
+      document.getElementById('chapter-cmt-total').textContent = String(general.length);
+      const listEl = document.getElementById('chapter-cmt-list');
+      listEl.innerHTML = renderCommentCards(general);
+
+      if (activeLineIdx !== null && cmtModal.classList.contains('is-open')) {
+        openLineModal(activeLineIdx);
+      }
+    }
+
+    function openLineModal(idx) {
+      activeLineIdx = idx;
+      const node = lineNodes.find((n) => n.idx === idx);
+      const lineComments = allComments.filter((c) => c.lineIndex === idx);
+      cmtModalTitle.textContent = `Bình luận dòng (${lineComments.length})`;
+      cmtModalBody.innerHTML = `
+        <blockquote class="cmt-quote">${esc(node ? node.text.slice(0, 180) : '')}${node && node.text.length > 180 ? '...' : ''}</blockquote>
+        <div class="cmt-list" id="modal-cmt-list">${renderCommentCards(lineComments)}</div>
+        <div class="cmt-form" style="margin-top:14px;">
+          <input type="text" id="modal-cmt-name" class="input" placeholder="Tên của bạn (để trống nếu ẩn danh)" value="${esc(localStorage.getItem('yn_reader_name') || '')}" />
+          <textarea id="modal-cmt-text" class="textarea" rows="3" placeholder="Viết bình luận cho dòng này..."></textarea>
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="button" id="modal-cmt-send" class="btn btn-primary btn-sm">Gửi bình luận</button>
+          </div>
+          <div id="modal-cmt-err" class="toast toast-err"></div>
+        </div>
+      `;
+      cmtModal.classList.add('is-open');
+
+      document.getElementById('modal-cmt-send').onclick = async () => {
+        const name = document.getElementById('modal-cmt-name').value.trim();
+        const content = document.getElementById('modal-cmt-text').value.trim();
+        const errEl = document.getElementById('modal-cmt-err');
+        errEl.style.display = 'none';
+        if (!content) {
+          errEl.textContent = 'Vui lòng nhập nội dung bình luận.';
+          errEl.style.display = 'block';
+          return;
+        }
+        if (name) localStorage.setItem('yn_reader_name', name);
+        try {
+          const created = await api(`/api/chapters/${encodeURIComponent(chapter.id)}/comments`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              novelId: novel.id,
+              lineIndex: idx,
+              linePreview: node ? node.text.slice(0, 140) : '',
+              authorName: name,
+              content,
+            }),
+          });
+          allComments.push(created);
+          refreshCommentViews();
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.style.display = 'block';
+        }
+      };
+    }
+
+    body.addEventListener('click', (e) => {
+      const btn = e.target.closest('.line-cmt-btn');
+      if (!btn) return;
+      openLineModal(Number(btn.dataset.line));
+    });
+
+    const handleDeleteCmt = async (e) => {
+      const del = e.target.closest('[data-del-cmt]');
+      if (!del) return;
+      const cid = del.dataset.delCmt;
+      if (!confirm('Xóa bình luận này?')) return;
+      try {
+        await api(`/api/admin/comments/${encodeURIComponent(cid)}`, { method: 'DELETE' });
+        allComments = allComments.filter((c) => c.id !== cid);
+        refreshCommentViews();
+      } catch (err) {
+        alert(err.message);
+      }
+    };
+    shell.addEventListener('click', handleDeleteCmt);
+    cmtModalBody.onclick = handleDeleteCmt;
+
+    document.getElementById('chapter-cmt-send').addEventListener('click', async () => {
+      const name = document.getElementById('chapter-cmt-name').value.trim();
+      const textEl = document.getElementById('chapter-cmt-text');
+      const content = textEl.value.trim();
+      const errEl = document.getElementById('chapter-cmt-err');
+      errEl.style.display = 'none';
+      if (!content) {
+        errEl.textContent = 'Vui lòng nhập nội dung bình luận.';
+        errEl.style.display = 'block';
+        return;
+      }
+      if (name) localStorage.setItem('yn_reader_name', name);
+      try {
+        const created = await api(`/api/chapters/${encodeURIComponent(chapter.id)}/comments`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            novelId: novel.id,
+            lineIndex: -1,
+            authorName: name,
+            content,
+          }),
+        });
+        textEl.value = '';
+        allComments.push(created);
+        refreshCommentViews();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.style.display = 'block';
+      }
+    });
+
+    try {
+      allComments = await api(`/api/chapters/${encodeURIComponent(chapter.id)}/comments`);
+      refreshCommentViews();
+    } catch {}
   }
 
   /* ---------------- 4. ADMIN DASHBOARD ---------------- */

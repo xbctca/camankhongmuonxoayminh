@@ -589,3 +589,114 @@ a { color: inherit; }
 .toast.is-show { display: block; }
 .toast-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
 .toast-err { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+
+/* Inline Paragraph Comments & Chapter Comments */
+.reader-line {
+  position: relative;
+  padding-right: 40px;
+}
+.line-cmt-btn {
+  position: absolute;
+  right: 0;
+  top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.22;
+  transition: opacity 0.15s, background 0.15s, border-color 0.15s;
+}
+.reader-line:hover .line-cmt-btn,
+.line-cmt-btn:focus-visible {
+  opacity: 0.85;
+  background: var(--pink-soft);
+  border-color: #eed6df;
+  color: var(--accent);
+}
+.line-cmt-btn.has-comments {
+  opacity: 1;
+  background: var(--pink-soft);
+  border-color: #eed6df;
+  color: var(--accent);
+  font-weight: 600;
+}
+.line-cmt-icon { font-size: 12px; line-height: 1; }
+.line-cmt-count:empty { display: none; }
+
+.chapter-comments {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid rgba(128, 128, 128, 0.22);
+  font-family: var(--font-sans);
+}
+.cmt-section-title {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  margin: 0 0 14px;
+}
+.cmt-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.cmt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cmt-item {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(128, 128, 128, 0.07);
+  border: 1px solid rgba(128, 128, 128, 0.16);
+}
+.cmt-item-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  margin-bottom: 5px;
+}
+.cmt-time {
+  font-size: 12px;
+  opacity: 0.65;
+}
+.cmt-del-btn {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cmt-del-btn:hover { text-decoration: underline; }
+.cmt-item-body {
+  font-size: 14.5px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+.cmt-empty {
+  font-size: 13.5px;
+  opacity: 0.65;
+  margin: 6px 0;
+}
+.cmt-quote {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  background: #fdf6f8;
+  border-radius: 0 8px 8px 0;
+  font-family: var(--font-serif);
+  font-size: 14px;
+  color: #444;
+  line-height: 1.6;
+}
