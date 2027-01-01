@@ -722,3 +722,30 @@ a { color: inherit; }
   font-size: 13px;
   opacity: 0.72;
 }
+.genre-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -10px 0 22px;
+}
+.genre-pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #e6dde2;
+  background: #fff;
+  color: #555;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.genre-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.genre-pill.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}

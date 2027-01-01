@@ -108,7 +108,7 @@
       siteInfo = await api('/api/site');
       document.getElementById('site-title').textContent = siteInfo.siteTitle;
       document.getElementById('site-tagline').textContent = siteInfo.siteTagline;
-      document.getElementById('footer-text').textContent = `${siteInfo.siteTitle} · Mục lục tự động`;
+      document.getElementById('footer-text').textContent = `${siteInfo.siteTitle} · Đọc truyện vui vẻ~`;
       const adminNav = document.getElementById('nav-admin-link');
       if (adminNav) adminNav.style.display = siteInfo.authed ? '' : 'none';
     } catch {}
@@ -118,20 +118,43 @@
   async function renderHome() {
     document.title = siteInfo.siteTitle;
     const novels = await api('/api/novels');
+
+    const genreMap = new Map();
+    novels.forEach((n) => {
+      (n.genres || []).forEach((g) => {
+        const clean = String(g || '').trim();
+        if (clean && !genreMap.has(clean.toLowerCase())) {
+          genreMap.set(clean.toLowerCase(), clean);
+        }
+      });
+    });
+    const genres = Array.from(genreMap.values());
+    let activeGenre = 'all';
+
     app.innerHTML = `
       <div class="home-toolbar">
-        <h1 class="home-heading">Tất cả truyện (${novels.length})</h1>
+        <h1 class="home-heading" id="home-heading">Tất cả truyện (${novels.length})</h1>
         <input type="search" id="home-search" class="search-input" placeholder="Tìm tên truyện hoặc tác giả..." />
       </div>
+      ${genres.length ? `
+        <div class="genre-filter-bar" id="genre-filter-bar">
+          <button type="button" class="genre-pill is-active" data-genre="all">Tất cả</button>
+          ${genres.map((g) => `<button type="button" class="genre-pill" data-genre="${esc(g.toLowerCase())}">${esc(g)}</button>`).join('')}
+        </div>
+      ` : ''}
       <div class="novel-grid" id="novel-grid"></div>
     `;
 
     const grid = document.getElementById('novel-grid');
+    const heading = document.getElementById('home-heading');
     function draw(list) {
+      heading.textContent = activeGenre === 'all'
+        ? `Tất cả truyện (${list.length})`
+        : `${genreMap.get(activeGenre) || activeGenre} (${list.length})`;
       if (!list.length) {
         grid.innerHTML = siteInfo.authed
-          ? `<p style="color:#666;">Chưa có truyện nào. Hãy vào <a href="/admin" style="color:var(--accent);font-weight:600;">Quản lý truyện</a> để thêm bộ truyện đầu tiên!</p>`
-          : `<p style="color:#666;">Hiện chưa có truyện nào được đăng.</p>`;
+          ? `<p style="color:#666;">Không có truyện nào phù hợp. Hãy vào <a href="/admin" style="color:var(--accent);font-weight:600;">Quản lý truyện</a> để thêm truyện!</p>`
+          : `<p style="color:#666;">Hiện chưa có truyện nào trong mục này.</p>`;
         return;
       }
       grid.innerHTML = list
@@ -147,6 +170,7 @@
             <div class="novel-card-meta">
               <span class="badge badge-accent">${n.chapterCount} chương</span>
               <span class="badge">${statusText(n.status)}</span>
+              ${(n.genres || []).map((g) => `<span class="badge">${esc(g)}</span>`).join('')}
               <span class="badge">👁 ${(n.views || 0).toLocaleString('vi-VN')}</span>
               <span class="badge">♥ ${(n.votes || 0).toLocaleString('vi-VN')}</span>
               <span class="badge">💬 ${(n.commentCount || 0).toLocaleString('vi-VN')}</span>
@@ -158,18 +182,35 @@
         )
         .join('');
     }
-    draw(novels);
 
-    document.getElementById('home-search').addEventListener('input', (e) => {
-      const q = e.target.value.trim().toLowerCase();
+    function applyFilter() {
+      const q = document.getElementById('home-search').value.trim().toLowerCase();
       draw(
-        novels.filter(
-          (n) =>
+        novels.filter((n) => {
+          const matchText =
+            !q ||
             n.title.toLowerCase().includes(q) ||
-            (n.author || '').toLowerCase().includes(q)
-        )
+            (n.author || '').toLowerCase().includes(q);
+          const matchGenre =
+            activeGenre === 'all' ||
+            (n.genres || []).some((g) => String(g).trim().toLowerCase() === activeGenre);
+          return matchText && matchGenre;
+        })
       );
-    });
+    }
+
+    applyFilter();
+    document.getElementById('home-search').addEventListener('input', applyFilter);
+    const filterBar = document.getElementById('genre-filter-bar');
+    if (filterBar) {
+      filterBar.addEventListener('click', (e) => {
+        const btn = e.target.closest('.genre-pill');
+        if (!btn) return;
+        activeGenre = btn.dataset.genre;
+        filterBar.querySelectorAll('.genre-pill').forEach((p) => p.classList.toggle('is-active', p === btn));
+        applyFilter();
+      });
+    }
   }
 
   /* ---------------- 2. NOVEL DETAIL & AUTO-TOC ---------------- */
@@ -196,7 +237,7 @@
         if (!list.length) return;
         tocHtml += `<div class="toc-vol-title">${esc(v.name)} (${list.length} chương)</div><ul class="toc-list">`;
         list.forEach((ch) => {
-          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">${(ch.wordCount || 0).toLocaleString('vi-VN')} từ</span></a></li>`;
+          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">👁 ${(ch.views || 0).toLocaleString('vi-VN')} · ♥ ${(ch.votes || 0).toLocaleString('vi-VN')} · ${(ch.wordCount || 0).toLocaleString('vi-VN')} từ</span></a></li>`;
         });
         tocHtml += `</ul>`;
       });
@@ -205,7 +246,7 @@
         if (vols.length) tocHtml += `<div class="toc-vol-title">Chương lẻ (${standalone.length} chương)</div>`;
         tocHtml += `<ul class="toc-list">`;
         standalone.forEach((ch) => {
-          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">${(ch.wordCount || 0).toLocaleString('vi-VN')} từ</span></a></li>`;
+          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">👁 ${(ch.views || 0).toLocaleString('vi-VN')} · ♥ ${(ch.votes || 0).toLocaleString('vi-VN')} · ${(ch.wordCount || 0).toLocaleString('vi-VN')} từ</span></a></li>`;
         });
         tocHtml += `</ul>`;
       }
@@ -294,10 +335,10 @@
             <button type="button" class="tool-btn" data-fs="1">A+</button>
           </div>
           <div class="reader-vote-bar">
-            <button type="button" id="reader-vote-btn" class="btn btn-sm ${localStorage.getItem('yn_voted_' + novel.id) ? 'btn-voted' : ''}">
-              ${localStorage.getItem('yn_voted_' + novel.id) ? '♥ Đã vote' : '♡ Vote cho truyện'} (<span id="reader-vote-count">${(novel.votes || 0).toLocaleString('vi-VN')}</span>)
+            <button type="button" id="reader-vote-btn" class="btn btn-sm ${localStorage.getItem('yn_voted_ch_' + chapter.id) ? 'btn-voted' : ''}">
+              ${localStorage.getItem('yn_voted_ch_' + chapter.id) ? '♥ Đã vote' : '♡ Vote chương này'} (<span id="reader-vote-count">${(chapter.votes || 0).toLocaleString('vi-VN')}</span>)
             </button>
-            <span class="reader-stat-pill">👁 ${(novel.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
+            <span class="reader-stat-pill">👁 ${(chapter.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
           </div>
         </div>
 
@@ -331,10 +372,10 @@
     const readerVoteBtn = document.getElementById('reader-vote-btn');
     if (readerVoteBtn) {
       readerVoteBtn.addEventListener('click', async () => {
-        const key = 'yn_voted_' + novel.id;
+        const key = 'yn_voted_ch_' + chapter.id;
         const already = Boolean(localStorage.getItem(key));
         try {
-          const res = await api(`/api/novels/${encodeURIComponent(novel.id)}/vote`, {
+          const res = await api(`/api/chapters/${encodeURIComponent(chapter.id)}/vote`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ delta: already ? -1 : 1 }),
@@ -342,7 +383,7 @@
           if (already) localStorage.removeItem(key);
           else localStorage.setItem(key, '1');
           readerVoteBtn.classList.toggle('btn-voted', !already);
-          readerVoteBtn.innerHTML = `${!already ? '♥ Đã vote' : '♡ Vote cho truyện'} (<span id="reader-vote-count">${(res.votes || 0).toLocaleString('vi-VN')}</span>)`;
+          readerVoteBtn.innerHTML = `${!already ? '♥ Đã vote' : '♡ Vote chương này'} (<span id="reader-vote-count">${(res.votes || 0).toLocaleString('vi-VN')}</span>)`;
         } catch {}
       });
     }
