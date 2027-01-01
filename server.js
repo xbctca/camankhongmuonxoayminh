@@ -229,6 +229,24 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (method === 'GET' && (m = pathname.match(/^\/api\/chapters\/([^/]+)\/comments$/))) {
+      return sendJson(res, 200, await store.getComments(m[1]));
+    }
+
+    if (method === 'POST' && (m = pathname.match(/^\/api\/chapters\/([^/]+)\/comments$/))) {
+      const body = await readBody(req);
+      if (!body.novelId) return sendJson(res, 400, { error: 'Thiếu thông tin truyện.' });
+      const created = await store.createComment({
+        novelId: body.novelId,
+        chapterId: m[1],
+        lineIndex: body.lineIndex,
+        linePreview: body.linePreview,
+        authorName: body.authorName,
+        content: body.content,
+      });
+      return sendJson(res, 200, created);
+    }
+
     if (method === 'POST' && pathname === '/api/auth/login') {
       const body = await readBody(req);
       const s = await store.getSettings();
@@ -328,6 +346,11 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         if (!Array.isArray(body.items)) return sendJson(res, 400, { error: 'Dữ liệu không hợp lệ.' });
         await store.reorderChapters(body.items);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (method === 'DELETE' && (m = pathname.match(/^\/api\/admin\/comments\/([^/]+)$/))) {
+        await store.deleteComment(m[1]);
         return sendJson(res, 200, { ok: true });
       }
     }
