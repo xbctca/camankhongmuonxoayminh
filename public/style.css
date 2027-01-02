@@ -824,6 +824,22 @@ a { color: inherit; }
 .reader-stat-pill {
   font-size: 13px;
   opacity: 0.72;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.stat-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+.stat-svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: -2px;
 }
 .genre-filter-bar {
   display: flex;

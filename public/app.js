@@ -48,6 +48,12 @@
       .replace(/"/g, '&quot;');
   }
 
+  const ICON_EYE = '<svg class="stat-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const ICON_CMT = '<svg class="stat-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+  function heartSvg(filled) {
+    return `<svg class="stat-svg" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
+  }
+
   function statusText(st) {
     if (st === 'completed') return 'Hoàn thành';
     if (st === 'hiatus') return 'Tạm ngưng';
@@ -391,9 +397,9 @@
               <span class="badge badge-accent">${n.chapterCount} chương</span>
               <span class="badge">${statusText(n.status)}</span>
               ${(n.genres || []).map((g) => `<span class="badge">${esc(g)}</span>`).join('')}
-              <span class="badge">👁 ${(n.views || 0).toLocaleString('vi-VN')}</span>
-              <span class="badge">♥ ${(n.votes || 0).toLocaleString('vi-VN')}</span>
-              <span class="badge">💬 ${(n.commentCount || 0).toLocaleString('vi-VN')}</span>
+              <span class="badge stat-inline">${ICON_EYE} ${(n.views || 0).toLocaleString('vi-VN')}</span>
+              <span class="badge stat-inline">${heartSvg(Boolean(localStorage.getItem('yn_voted_' + n.id)))} ${(n.votes || 0).toLocaleString('vi-VN')}</span>
+              <span class="badge stat-inline">${ICON_CMT} ${(n.commentCount || 0).toLocaleString('vi-VN')}</span>
             </div>
             ${n.latestChapter ? `<div style="font-size:12px;color:#888;margin-bottom:4px;">Mới nhất: ${esc(n.latestChapter.title)}</div>` : ''}
             <div class="novel-card-desc">${esc(n.description)}</div>
@@ -457,7 +463,8 @@
         if (!list.length) return;
         tocHtml += `<div class="toc-vol-title">${esc(v.name)} (${list.length} chương)</div><ul class="toc-list">`;
         list.forEach((ch) => {
-          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">👁 ${(ch.views || 0).toLocaleString('vi-VN')} · ♥ ${(ch.votes || 0).toLocaleString('vi-VN')}</span></a></li>`;
+          const chVoted = Boolean(localStorage.getItem('yn_voted_ch_' + ch.id));
+          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta stat-inline">${ICON_EYE} ${(ch.views || 0).toLocaleString('vi-VN')} · ${heartSvg(chVoted)} ${(ch.votes || 0).toLocaleString('vi-VN')}</span></a></li>`;
         });
         tocHtml += `</ul>`;
       });
@@ -466,7 +473,8 @@
         if (vols.length) tocHtml += `<div class="toc-vol-title">Chương lẻ (${standalone.length} chương)</div>`;
         tocHtml += `<ul class="toc-list">`;
         standalone.forEach((ch) => {
-          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta">👁 ${(ch.views || 0).toLocaleString('vi-VN')} · ♥ ${(ch.votes || 0).toLocaleString('vi-VN')}</span></a></li>`;
+          const chVoted = Boolean(localStorage.getItem('yn_voted_ch_' + ch.id));
+          tocHtml += `<li><a href="/truyen/${esc(novel.slug)}/${esc(ch.id)}"><span class="toc-ch-name">${esc(ch.title)}</span><span class="toc-ch-meta stat-inline">${ICON_EYE} ${(ch.views || 0).toLocaleString('vi-VN')} · ${heartSvg(chVoted)} ${(ch.votes || 0).toLocaleString('vi-VN')}</span></a></li>`;
         });
         tocHtml += `</ul>`;
       }
@@ -483,16 +491,16 @@
             ${novel.author ? `<span><strong>Tác giả:</strong> ${esc(novel.author)}</span>` : ''}
             <span class="badge badge-accent">${chapters.length} chương</span>
             <span class="badge">${statusText(novel.status)}</span>
-            <span class="badge">👁 ${(novel.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
-            <span class="badge" id="novel-vote-badge">♥ ${(novel.votes || 0).toLocaleString('vi-VN')} vote</span>
-            <span class="badge">💬 ${(novel.commentCount || 0).toLocaleString('vi-VN')} bình luận</span>
+            <span class="badge stat-inline">${ICON_EYE} ${(novel.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
+            <span class="badge stat-inline" id="novel-vote-badge">${heartSvg(Boolean(localStorage.getItem('yn_voted_' + novel.id)))} ${(novel.votes || 0).toLocaleString('vi-VN')} vote</span>
+            <span class="badge stat-inline">${ICON_CMT} ${(novel.commentCount || 0).toLocaleString('vi-VN')} bình luận</span>
             ${(novel.genres || []).map((g) => `<span class="badge">${esc(g)}</span>`).join('')}
           </div>
           <div class="novel-hero-desc">${esc(novel.description || 'Chưa có văn án.')}</div>
           <div class="cta-row">
             ${first ? `<a href="/truyen/${esc(novel.slug)}/${esc(first.id)}" class="btn btn-primary">Đọc từ đầu</a>` : ''}
             ${latest && latest.id !== first?.id ? `<a href="/truyen/${esc(novel.slug)}/${esc(latest.id)}" class="btn">Chương mới nhất</a>` : ''}
-            <button type="button" id="novel-vote-btn" class="btn ${localStorage.getItem('yn_voted_' + novel.id) ? 'btn-voted' : ''}">${localStorage.getItem('yn_voted_' + novel.id) ? '♥ Đã vote' : '♡ Vote cho truyện'}</button>
+            <button type="button" id="novel-vote-btn" class="btn stat-inline ${localStorage.getItem('yn_voted_' + novel.id) ? 'btn-voted' : ''}">${heartSvg(Boolean(localStorage.getItem('yn_voted_' + novel.id)))} ${localStorage.getItem('yn_voted_' + novel.id) ? 'Đã vote' : 'Vote cho truyện'}</button>
             <button type="button" id="novel-follow-btn" class="btn ${novel.following ? 'btn-voted' : ''}">${novel.following ? '🔔 Đang theo dõi' : '🔔 Theo dõi truyện'} (${(novel.followerCount || 0).toLocaleString('vi-VN')})</button>
             ${siteInfo.authed ? `<a href="/admin/novel/${esc(novel.id)}" class="btn">+ Đăng chương</a>` : ''}
           </div>
@@ -523,8 +531,8 @@
           if (already) localStorage.removeItem(key);
           else localStorage.setItem(key, '1');
           voteBtn.classList.toggle('btn-voted', !already);
-          voteBtn.textContent = !already ? '♥ Đã vote' : '♡ Vote cho truyện';
-          document.getElementById('novel-vote-badge').textContent = `♥ ${(res.votes || 0).toLocaleString('vi-VN')} vote`;
+          voteBtn.innerHTML = `${heartSvg(!already)} ${!already ? 'Đã vote' : 'Vote cho truyện'}`;
+          document.getElementById('novel-vote-badge').innerHTML = `${heartSvg(!already)} ${(res.votes || 0).toLocaleString('vi-VN')} vote`;
         } catch (err) {
           alert(err.message);
         }
@@ -588,10 +596,10 @@
             </select>
           </div>
           <div class="reader-vote-bar">
-            <button type="button" id="reader-vote-btn" class="btn btn-sm ${localStorage.getItem('yn_voted_ch_' + chapter.id) ? 'btn-voted' : ''}">
-              ${localStorage.getItem('yn_voted_ch_' + chapter.id) ? '♥ Đã vote' : '♡ Vote chương này'} (<span id="reader-vote-count">${(chapter.votes || 0).toLocaleString('vi-VN')}</span>)
+            <button type="button" id="reader-vote-btn" class="btn btn-sm stat-inline ${localStorage.getItem('yn_voted_ch_' + chapter.id) ? 'btn-voted' : ''}">
+              ${heartSvg(Boolean(localStorage.getItem('yn_voted_ch_' + chapter.id)))} ${localStorage.getItem('yn_voted_ch_' + chapter.id) ? 'Đã vote' : 'Vote chương này'} (<span id="reader-vote-count">${(chapter.votes || 0).toLocaleString('vi-VN')}</span>)
             </button>
-            <span class="reader-stat-pill">👁 ${(chapter.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
+            <span class="reader-stat-pill">${ICON_EYE} ${(chapter.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
           </div>
         </div>
 
@@ -672,7 +680,7 @@
           if (already) localStorage.removeItem(key);
           else localStorage.setItem(key, '1');
           readerVoteBtn.classList.toggle('btn-voted', !already);
-          readerVoteBtn.innerHTML = `${!already ? '♥ Đã vote' : '♡ Vote chương này'} (<span id="reader-vote-count">${(res.votes || 0).toLocaleString('vi-VN')}</span>)`;
+          readerVoteBtn.innerHTML = `${heartSvg(!already)} ${!already ? 'Đã vote' : 'Vote chương này'} (<span id="reader-vote-count">${(res.votes || 0).toLocaleString('vi-VN')}</span>)`;
         } catch (err) {
           alert(err.message);
         }
