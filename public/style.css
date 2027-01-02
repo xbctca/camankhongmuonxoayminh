@@ -183,6 +183,31 @@ a { color: inherit; }
   margin: 0 auto;
   padding: 36px 24px 72px;
   min-height: calc(100vh - 180px);
+  transition: opacity 0.15s ease;
+}
+.site-main.is-loading {
+  opacity: 0.55;
+  pointer-events: none;
+}
+.nav-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 2.5px;
+  width: 0%;
+  background: var(--accent);
+  z-index: 200;
+  opacity: 0;
+  transition: width 0.25s ease, opacity 0.2s ease;
+  pointer-events: none;
+}
+.nav-progress.is-active {
+  opacity: 1;
+  width: 72%;
+}
+.nav-progress.is-done {
+  opacity: 0;
+  width: 100%;
 }
 .loading-box {
   text-align: center;

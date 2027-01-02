@@ -79,12 +79,11 @@
     return data;
   }
 
-  function navigate(path) {
+  async function navigate(path) {
     if (window.location.pathname !== path) {
       history.pushState({}, '', path);
     }
-    render();
-    window.scrollTo(0, 0);
+    await render({ scrollTop: true });
   }
 
   document.addEventListener('click', (e) => {
@@ -1692,32 +1691,70 @@
     document.getElementById('publish-ch-btn-bottom').addEventListener('click', handlePublishChapter);
   }
 
+  let siteInfoLoaded = false;
+  let navProgressEl = document.getElementById('nav-progress');
+  if (!navProgressEl) {
+    navProgressEl = document.createElement('div');
+    navProgressEl.id = 'nav-progress';
+    navProgressEl.className = 'nav-progress';
+    document.body.appendChild(navProgressEl);
+  }
+
   /* ---------------- ROUTER ---------------- */
-  async function render() {
-    await handleOAuthCallback();
-    await loadSiteInfo();
-    const p = window.location.pathname.replace(/\/+$/, '') || '/';
+  async function render(opts = {}) {
+    const scrollTop = Boolean(opts && opts.scrollTop);
+    navProgressEl.classList.remove('is-done');
+    navProgressEl.classList.add('is-active');
+    app.classList.add('is-loading');
+
     try {
-      if (p === '/') return await renderHome();
-      if (p === '/admin') return await renderAdminHome();
-
-      let m;
-      if ((m = p.match(/^\/admin\/novel\/([^/]+)\/chapter(?:\/([^/]+))?$/))) {
-        return await renderAdminChapterEditor(m[1], m[2] || '');
+      if ((window.location.hash || '').includes('access_token=')) {
+        await handleOAuthCallback();
+        siteInfoLoaded = false;
       }
-      if ((m = p.match(/^\/admin\/novel\/([^/]+)$/))) {
-        return await renderAdminNovelManage(m[1]);
-      }
-      if ((m = p.match(/^\/truyen\/([^/]+)\/([^/]+)$/))) {
-        return await renderChapter(m[1], m[2]);
-      }
-      if ((m = p.match(/^\/truyen\/([^/]+)$/))) {
-        return await renderNovel(m[1]);
+      if (!siteInfoLoaded) {
+        await loadSiteInfo();
+        siteInfoLoaded = true;
+      } else {
+        loadSiteInfo();
       }
 
-      app.innerHTML = `<div class="loading-box">Không tìm thấy trang. <a href="/" style="color:var(--accent);">Về trang chủ</a></div>`;
+      const p = window.location.pathname.replace(/\/+$/, '') || '/';
+      let handled = false;
+      if (p === '/') {
+        await renderHome();
+        handled = true;
+      } else if (p === '/admin') {
+        await renderAdminHome();
+        handled = true;
+      } else {
+        let m;
+        if ((m = p.match(/^\/admin\/novel\/([^/]+)\/chapter(?:\/([^/]+))?$/))) {
+          await renderAdminChapterEditor(m[1], m[2] || '');
+          handled = true;
+        } else if ((m = p.match(/^\/admin\/novel\/([^/]+)$/))) {
+          await renderAdminNovelManage(m[1]);
+          handled = true;
+        } else if ((m = p.match(/^\/truyen\/([^/]+)\/([^/]+)$/))) {
+          await renderChapter(m[1], m[2]);
+          handled = true;
+        } else if ((m = p.match(/^\/truyen\/([^/]+)$/))) {
+          await renderNovel(m[1]);
+          handled = true;
+        }
+      }
+
+      if (!handled) {
+        app.innerHTML = `<div class="loading-box">Không tìm thấy trang. <a href="/" style="color:var(--accent);">Về trang chủ</a></div>`;
+      }
+      if (scrollTop) window.scrollTo(0, 0);
     } catch (err) {
       app.innerHTML = `<div class="loading-box">${esc(err.message)}<br><br><a href="/" class="btn">Về trang chủ</a></div>`;
+      if (scrollTop) window.scrollTo(0, 0);
+    } finally {
+      app.classList.remove('is-loading');
+      navProgressEl.classList.remove('is-active');
+      navProgressEl.classList.add('is-done');
     }
   }
 
