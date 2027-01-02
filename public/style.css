@@ -811,6 +811,17 @@ a { color: inherit; }
   flex-direction: column;
   gap: 6px;
 }
+.cmt-line-preview {
+  font-size: 12.5px;
+  font-family: var(--font-serif);
+  font-style: italic;
+  opacity: 0.72;
+  padding: 4px 8px;
+  margin-bottom: 6px;
+  border-left: 2px solid var(--accent);
+  background: rgba(184, 59, 94, 0.05);
+  border-radius: 0 6px 6px 0;
+}
 .cmt-item-body {
   font-size: 14.5px;
   line-height: 1.6;

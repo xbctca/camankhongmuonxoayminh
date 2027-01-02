@@ -529,6 +529,7 @@
           <div class="cta-row">
             ${first ? `<a href="/truyen/${esc(novel.slug)}/${esc(first.id)}" class="btn btn-primary">Đọc từ đầu</a>` : ''}
             ${latest && latest.id !== first?.id ? `<a href="/truyen/${esc(novel.slug)}/${esc(latest.id)}" class="btn">Chương mới nhất</a>` : ''}
+            <button type="button" id="novel-cmts-btn" class="btn stat-inline">${ICON_CMT} Bình luận (${(novel.commentCount || 0).toLocaleString('vi-VN')})</button>
             <button type="button" id="novel-vote-btn" class="btn stat-inline ${localStorage.getItem('yn_voted_' + novel.id) ? 'btn-voted' : ''}">${heartSvg(Boolean(localStorage.getItem('yn_voted_' + novel.id)))} ${localStorage.getItem('yn_voted_' + novel.id) ? 'Đã vote' : 'Vote cho truyện'}</button>
             <button type="button" id="novel-follow-btn" class="btn ${novel.following ? 'btn-voted' : ''}">${novel.following ? '🔔 Đang theo dõi' : '🔔 Theo dõi truyện'} (${(novel.followerCount || 0).toLocaleString('vi-VN')})</button>
             ${siteInfo.authed ? `<a href="/admin/novel/${esc(novel.id)}" class="btn">+ Đăng chương</a>` : ''}
@@ -541,6 +542,47 @@
         ${tocHtml}
       </section>
     `;
+
+    const novelCmtsBtn = document.getElementById('novel-cmts-btn');
+    if (novelCmtsBtn) {
+      novelCmtsBtn.addEventListener('click', async () => {
+        topbarModalTitle.textContent = `Bình luận — ${novel.title}`;
+        topbarModalBody.innerHTML = `<p style="color:#777;">Đang tải bình luận...</p>`;
+        topbarModal.classList.add('is-open');
+        try {
+          const list = await api(`/api/novels/${encodeURIComponent(novel.id)}/comments`);
+          if (!list.length) {
+            topbarModalBody.innerHTML = `<p style="color:#777;font-size:14px;">Truyện hiện chưa có bình luận nào.</p>`;
+            return;
+          }
+          const chMap = new Map(chapters.map((c) => [c.id, c.title]));
+          const fmtTime = (iso) => {
+            try { return new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }); }
+            catch { return ''; }
+          };
+          topbarModalBody.innerHTML = `
+            <div class="cmt-list">
+              ${list
+                .map(
+                  (c) => `
+                <div class="cmt-item">
+                  <div class="cmt-item-head" style="flex-wrap:wrap;">
+                    <strong>${esc(c.authorName)}</strong>
+                    <span class="cmt-time">${esc(fmtTime(c.createdAt))}</span>
+                    <a href="/truyen/${esc(novel.slug)}/${esc(c.chapterId)}" style="margin-left:auto;font-size:12px;color:var(--accent);text-decoration:none;font-weight:600;">${esc(chMap.get(c.chapterId) || 'Xem chương')} ↗</a>
+                  </div>
+                  ${c.lineIndex >= 0 && c.linePreview ? `<div class="cmt-line-preview">“${esc(c.linePreview)}...”</div>` : ''}
+                  <div class="cmt-item-body">${esc(c.content).replace(/\n/g, '<br>')}</div>
+                </div>`
+                )
+                .join('')}
+            </div>
+          `;
+        } catch {
+          topbarModalBody.innerHTML = `<p style="color:#b91c1c;">Không tải được bình luận.</p>`;
+        }
+      });
+    }
 
     const voteBtn = document.getElementById('novel-vote-btn');
     if (voteBtn) {
@@ -791,7 +833,7 @@
       }
     }
 
-    function renderOneComment(c, replyTargetId, isReply = false) {
+    function renderOneComment(c, replyTargetId, isReply = false, showQuote = false) {
       return `
         <div class="cmt-item" data-cmt-id="${esc(c.id)}">
           <div class="cmt-item-head">
@@ -800,13 +842,14 @@
             ${siteInfo.reader ? `<button type="button" class="cmt-reply-btn" data-reply-cmt="${esc(replyTargetId)}" data-reply-author="${esc(c.authorName)}">Trả lời</button>` : ''}
             ${c.isMine || siteInfo.authed ? `<button type="button" class="cmt-del-btn" data-del-cmt="${esc(c.id)}">Xóa</button>` : ''}
           </div>
+          ${showQuote && c.lineIndex >= 0 && c.linePreview ? `<div class="cmt-line-preview">“${esc(c.linePreview)}...”</div>` : ''}
           <div class="cmt-item-body">${esc(c.content).replace(/\n/g, '<br>')}</div>
           ${!isReply ? `<div class="cmt-reply-slot" id="reply-slot-${esc(c.id)}"></div>` : ''}
         </div>
       `;
     }
 
-    function renderCommentCards(list) {
+    function renderCommentCards(list, showQuote = false) {
       const roots = list.filter((c) => !c.parentId);
       const repliesByParent = new Map();
       list.forEach((c) => {
@@ -819,22 +862,19 @@
       return roots
         .map((c) => {
           const reps = repliesByParent.get(c.id) || [];
-          const rootHtml = renderOneComment(c, c.id, false);
+          const rootHtml = renderOneComment(c, c.id, false, showQuote);
           if (!reps.length) return rootHtml;
-          return `<div class="cmt-thread">${rootHtml}<div class="cmt-replies">${reps.map((r) => renderOneComment(r, c.id, true)).join('')}</div></div>`;
+          return `<div class="cmt-thread">${rootHtml}<div class="cmt-replies">${reps.map((r) => renderOneComment(r, c.id, true, false)).join('')}</div></div>`;
         })
         .join('');
     }
 
     function refreshCommentViews() {
       const byLine = new Map();
-      const general = [];
       allComments.forEach((c) => {
         if (c.lineIndex >= 0) {
           if (!byLine.has(c.lineIndex)) byLine.set(c.lineIndex, []);
           byLine.get(c.lineIndex).push(c);
-        } else {
-          general.push(c);
         }
       });
 
@@ -844,9 +884,9 @@
         btn.querySelector('.line-cmt-count').textContent = cnt > 0 ? String(cnt) : '';
       });
 
-      document.getElementById('chapter-cmt-total').textContent = String(general.length);
+      document.getElementById('chapter-cmt-total').textContent = String(allComments.length);
       const listEl = document.getElementById('chapter-cmt-list');
-      listEl.innerHTML = renderCommentCards(general);
+      listEl.innerHTML = renderCommentCards(allComments, true);
 
       if (activeLineIdx !== null && cmtModal.classList.contains('is-open')) {
         openLineModal(activeLineIdx);
