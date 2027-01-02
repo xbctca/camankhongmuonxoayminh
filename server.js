@@ -423,6 +423,16 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (method === 'GET' && (m = pathname.match(/^\/api\/novels\/([^/]+)\/comments$/))) {
+      const reader = getReaderSession(req);
+      const list = await store.getNovelComments(m[1]);
+      const safe = list.map(({ userEmail, ...rest }) => ({
+        ...rest,
+        isMine: Boolean(reader && userEmail && userEmail.toLowerCase() === reader.email.toLowerCase()),
+      }));
+      return sendJson(res, 200, safe);
+    }
+
     if (method === 'GET' && (m = pathname.match(/^\/api\/chapters\/([^/]+)\/comments$/))) {
       const reader = getReaderSession(req);
       const list = await store.getComments(m[1]);
