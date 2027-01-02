@@ -381,6 +381,7 @@ a { color: inherit; }
 }
 .btn-primary:hover { background: var(--accent-hover); color: #fff; }
 .btn-sm { padding: 6px 12px; font-size: 12.5px; }
+.cta-row .btn { padding: 6px 12px; font-size: 12.5px; }
 .btn-danger { color: #c81e1e; border-color: #f3c5c5; }
 .btn-danger:hover { background: #fff1f1; }
 .btn.is-disabled { opacity: 0.4; pointer-events: none; }

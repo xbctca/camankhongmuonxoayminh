@@ -53,6 +53,9 @@
   function heartSvg(filled) {
     return `<svg class="stat-svg" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
   }
+  function bellSvg(filled) {
+    return `<svg class="stat-svg" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
+  }
 
   function statusText(st) {
     if (st === 'completed') return 'Hoàn thành';
@@ -322,12 +325,16 @@
       <div style="padding:12px;border-radius:10px;background:#fdf6f8;margin-bottom:16px;">
         <div style="font-weight:700;font-size:15px;" id="acc-display-name">${esc(siteInfo.reader.name)}</div>
         <div style="font-size:13px;color:#666;margin-bottom:10px;">${esc(siteInfo.reader.email)}</div>
-        <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;color:#444;">Tên hiển thị trên web (bút danh)</label>
-        <div style="display:flex;gap:8px;">
-          <input type="text" id="acc-nick-input" class="input" value="${esc(siteInfo.reader.name)}" placeholder="Nhập tên bạn muốn hiển thị..." style="flex:1;" />
-          <button type="button" id="acc-nick-save" class="btn btn-primary btn-sm">Lưu tên</button>
-        </div>
-        <div id="acc-nick-msg" style="font-size:12.5px;margin-top:6px;"></div>
+        ${
+          siteInfo.reader.hasCustomName
+            ? `<div style="font-size:12.5px;color:#777;">Tên hiển thị cố định (chỉ đặt 1 lần, không thể đổi).</div>`
+            : `<label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:4px;color:#444;">Đặt tên hiển thị trên web (chỉ đặt 1 lần, không trùng người khác)</label>
+               <div style="display:flex;gap:8px;">
+                 <input type="text" id="acc-nick-input" class="input" value="" placeholder="Nhập bút danh của bạn..." style="flex:1;" />
+                 <button type="button" id="acc-nick-save" class="btn btn-primary btn-sm">Lưu tên</button>
+               </div>
+               <div id="acc-nick-msg" style="font-size:12.5px;margin-top:6px;"></div>`
+        }
       </div>
       <div style="font-weight:700;font-size:14px;margin-bottom:8px;">◈ Truyện đang theo dõi (${followed.length})</div>
       <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:18px;">
@@ -339,29 +346,30 @@
       </div>
       <button type="button" id="acc-logout-btn" class="btn btn-danger" style="width:100%;">Đăng xuất tài khoản</button>
     `;
-    document.getElementById('acc-nick-save').onclick = async () => {
-      const val = document.getElementById('acc-nick-input').value.trim();
-      const msgEl = document.getElementById('acc-nick-msg');
-      if (!val) {
-        msgEl.style.color = '#b91c1c';
-        msgEl.textContent = 'Vui lòng nhập tên hiển thị.';
-        return;
-      }
-      try {
-        const res = await api('/api/reader/profile', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ displayName: val }),
-        });
-        siteInfo.reader = res.reader;
-        document.getElementById('acc-display-name').textContent = res.reader.name;
-        msgEl.style.color = '#047857';
-        msgEl.textContent = 'Đã lưu tên hiển thị mới!';
-      } catch (err) {
-        msgEl.style.color = '#b91c1c';
-        msgEl.textContent = err.message;
-      }
-    };
+    const saveNickBtn = document.getElementById('acc-nick-save');
+    if (saveNickBtn) {
+      saveNickBtn.onclick = async () => {
+        const val = document.getElementById('acc-nick-input').value.trim();
+        const msgEl = document.getElementById('acc-nick-msg');
+        if (!val) {
+          msgEl.style.color = '#b91c1c';
+          msgEl.textContent = 'Vui lòng nhập tên hiển thị.';
+          return;
+        }
+        try {
+          const res = await api('/api/reader/profile', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ displayName: val }),
+          });
+          siteInfo.reader = res.reader;
+          document.getElementById('topbar-account-btn').click();
+        } catch (err) {
+          msgEl.style.color = '#b91c1c';
+          msgEl.textContent = err.message;
+        }
+      };
+    }
     document.getElementById('acc-logout-btn').onclick = async () => {
       await api('/api/reader/logout', { method: 'POST' });
       closeTopbarModal();
@@ -531,7 +539,7 @@
             ${latest && latest.id !== first?.id ? `<a href="/truyen/${esc(novel.slug)}/${esc(latest.id)}" class="btn">Chương mới nhất</a>` : ''}
             <button type="button" id="novel-cmts-btn" class="btn stat-inline">${ICON_CMT} Bình luận (${(novel.commentCount || 0).toLocaleString('vi-VN')})</button>
             <button type="button" id="novel-vote-btn" class="btn stat-inline ${localStorage.getItem('yn_voted_' + novel.id) ? 'btn-voted' : ''}">${heartSvg(Boolean(localStorage.getItem('yn_voted_' + novel.id)))} ${localStorage.getItem('yn_voted_' + novel.id) ? 'Đã vote' : 'Vote cho truyện'}</button>
-            <button type="button" id="novel-follow-btn" class="btn ${novel.following ? 'btn-voted' : ''}">${novel.following ? '🔔 Đang theo dõi' : '🔔 Theo dõi truyện'} (${(novel.followerCount || 0).toLocaleString('vi-VN')})</button>
+            <button type="button" id="novel-follow-btn" class="btn stat-inline ${novel.following ? 'btn-voted' : ''}">${bellSvg(novel.following)} ${novel.following ? 'Đang theo dõi' : 'Theo dõi truyện'} (${(novel.followerCount || 0).toLocaleString('vi-VN')})</button>
             ${siteInfo.authed ? `<a href="/admin/novel/${esc(novel.id)}" class="btn">+ Đăng chương</a>` : ''}
           </div>
         </div>
@@ -622,7 +630,7 @@
         try {
           const res = await api(`/api/novels/${encodeURIComponent(novel.id)}/follow`, { method: 'POST' });
           followBtn.classList.toggle('btn-voted', res.following);
-          followBtn.textContent = `${res.following ? '🔔 Đang theo dõi' : '🔔 Theo dõi truyện'} (${(res.followerCount || 0).toLocaleString('vi-VN')})`;
+          followBtn.innerHTML = `${bellSvg(res.following)} ${res.following ? 'Đang theo dõi' : 'Theo dõi truyện'} (${(res.followerCount || 0).toLocaleString('vi-VN')})`;
         } catch (err) {
           alert(err.message);
         }
