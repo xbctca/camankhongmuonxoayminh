@@ -786,6 +786,31 @@ a { color: inherit; }
   cursor: pointer;
 }
 .cmt-del-btn:hover { text-decoration: underline; }
+.cmt-reply-btn {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-left: auto;
+}
+.cmt-reply-btn:hover { text-decoration: underline; }
+.cmt-reply-btn + .cmt-del-btn { margin-left: 8px; }
+.cmt-replies {
+  margin: 10px 0 0 14px;
+  padding-left: 12px;
+  border-left: 2px solid rgba(184, 59, 94, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cmt-reply-box {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .cmt-item-body {
   font-size: 14.5px;
   line-height: 1.6;
