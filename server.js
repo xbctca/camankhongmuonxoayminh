@@ -221,14 +221,35 @@ const server = http.createServer(async (req, res) => {
 
     if (method === 'GET' && pathname === '/api/site') {
       const s = await store.getSettings();
+      let reader = getReaderSession(req);
+      if (reader) {
+        const customName = await store.getProfile(reader.email);
+        reader = {
+          ...reader,
+          name: customName || reader.name,
+          hasCustomName: Boolean(customName),
+        };
+      }
       return sendJson(res, 200, {
         siteTitle: s.siteTitle,
         siteTagline: s.siteTagline,
         authed: await isAuthed(req),
         cloudStorage: store.USE_SUPABASE,
-        reader: getReaderSession(req),
+        reader,
         supabaseUrl: store.SUPABASE_URL,
         googleLoginEnabled: Boolean(store.USE_SUPABASE),
+      });
+    }
+
+    if (method === 'PUT' && pathname === '/api/reader/profile') {
+      const reader = getReaderSession(req);
+      if (!reader) return sendJson(res, 401, { error: 'Vui lòng đăng nhập Google.' });
+      const body = await readBody(req);
+      const displayName = await store.saveProfile(reader.email, body.displayName);
+      const nextReader = { ...reader, name: displayName, hasCustomName: true };
+      const signed = signReaderSession(nextReader);
+      return sendJson(res, 200, { reader: nextReader }, {
+        'Set-Cookie': `yn_reader=${encodeURIComponent(signed)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`,
       });
     }
 
@@ -403,7 +424,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && (m = pathname.match(/^\/api\/chapters\/([^/]+)\/comments$/))) {
-      return sendJson(res, 200, await store.getComments(m[1]));
+      const reader = getReaderSession(req);
+      const list = await store.getComments(m[1]);
+      const safe = list.map(({ userEmail, ...rest }) => ({
+        ...rest,
+        isMine: Boolean(reader && userEmail && userEmail.toLowerCase() === reader.email.toLowerCase()),
+      }));
+      return sendJson(res, 200, safe);
     }
 
     if (method === 'POST' && (m = pathname.match(/^\/api\/chapters\/([^/]+)\/comments$/))) {
@@ -411,15 +438,51 @@ const server = http.createServer(async (req, res) => {
       if (!reader) return sendJson(res, 401, { error: 'Vui lòng đăng nhập Google để bình luận.' });
       const body = await readBody(req);
       if (!body.novelId) return sendJson(res, 400, { error: 'Thiếu thông tin truyện.' });
+      let displayName = await store.getProfile(reader.email);
+      if (!displayName && body.authorName && String(body.authorName).trim()) {
+        displayName = await store.saveProfile(reader.email, body.authorName).catch(() => null);
+      }
+      const finalName = displayName || reader.name || 'Độc giả';
+      const parentId = String(body.parentId || '').trim();
       const created = await store.createComment({
         novelId: body.novelId,
         chapterId: m[1],
+        parentId,
+        userEmail: reader.email,
         lineIndex: body.lineIndex,
         linePreview: body.linePreview,
-        authorName: body.authorName || reader.name || reader.email,
+        authorName: finalName,
         content: body.content,
       });
-      return sendJson(res, 200, created);
+
+      if (parentId) {
+        const parent = await store.getCommentById(parentId).catch(() => null);
+        if (parent && parent.userEmail && parent.userEmail.toLowerCase() !== reader.email.toLowerCase()) {
+          store.createReplyNotification({
+            recipientEmail: parent.userEmail,
+            replierName: finalName,
+            replyContent: created.content,
+            novelId: body.novelId,
+            chapterId: m[1],
+          }).catch(() => {});
+        }
+      }
+
+      const { userEmail, ...safeCreated } = created;
+      return sendJson(res, 200, { ...safeCreated, isMine: true });
+    }
+
+    if (method === 'DELETE' && (m = pathname.match(/^\/api\/reader\/comments\/([^/]+)$/))) {
+      const reader = getReaderSession(req);
+      const admin = await isAuthed(req);
+      if (!reader && !admin) return sendJson(res, 401, { error: 'Vui lòng đăng nhập.' });
+      const cmt = await store.getCommentById(m[1]);
+      if (!cmt) return sendJson(res, 404, { error: 'Không tìm thấy bình luận.' });
+      if (!admin && (!cmt.userEmail || cmt.userEmail.toLowerCase() !== reader.email.toLowerCase())) {
+        return sendJson(res, 403, { error: 'Bạn chỉ có thể xóa bình luận của chính mình.' });
+      }
+      await store.deleteComment(m[1]);
+      return sendJson(res, 200, { ok: true });
     }
 
     if (method === 'POST' && pathname === '/api/auth/login') {
