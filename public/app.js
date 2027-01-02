@@ -528,7 +528,7 @@
             ${novel.author ? `<span><strong>Tác giả:</strong> ${esc(novel.author)}</span>` : ''}
             <span class="badge badge-accent">${chapters.length} chương</span>
             <span class="badge">${statusText(novel.status)}</span>
-            <span class="badge stat-inline">${ICON_EYE} ${(novel.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
+            <span class="badge stat-inline">${ICON_EYE} ${(novel.views || 0).toLocaleString('vi-VN')}</span>
             <span class="badge stat-inline" id="novel-vote-badge">${heartSvg(Boolean(localStorage.getItem('yn_voted_' + novel.id)))} ${(novel.votes || 0).toLocaleString('vi-VN')} vote</span>
             <span class="badge stat-inline">${ICON_CMT} ${(novel.commentCount || 0).toLocaleString('vi-VN')} bình luận</span>
             ${(novel.genres || []).map((g) => `<span class="badge">${esc(g)}</span>`).join('')}
@@ -678,7 +678,7 @@
             <button type="button" id="reader-vote-btn" class="btn btn-sm stat-inline ${localStorage.getItem('yn_voted_ch_' + chapter.id) ? 'btn-voted' : ''}">
               ${heartSvg(Boolean(localStorage.getItem('yn_voted_ch_' + chapter.id)))} ${localStorage.getItem('yn_voted_ch_' + chapter.id) ? 'Đã vote' : 'Vote chương này'} (<span id="reader-vote-count">${(chapter.votes || 0).toLocaleString('vi-VN')}</span>)
             </button>
-            <span class="reader-stat-pill">${ICON_EYE} ${(chapter.views || 0).toLocaleString('vi-VN')} lượt đọc</span>
+            <span class="reader-stat-pill">${ICON_EYE} ${(chapter.views || 0).toLocaleString('vi-VN')}</span>
           </div>
         </div>
 

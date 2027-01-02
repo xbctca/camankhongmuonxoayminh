@@ -700,11 +700,12 @@ a { color: inherit; }
 .reader-line {
   position: relative;
 }
-.reader-body *:not(img):not(.line-cmt-btn):not(.line-cmt-btn *) {
+.reader-body *:not(img):not(h2):not(h3):not(.line-cmt-btn):not(.line-cmt-btn *) {
   background: transparent !important;
   background-color: transparent !important;
   color: inherit !important;
   font-family: inherit !important;
+  font-size: inherit !important;
 }
 .reader-body,
 .reader-chapter-title {
